@@ -22,10 +22,16 @@ cd /d "$RootDir"
 "$Py" -m app.run_server >> "$LogDir\server.log" 2>&1
 "@ | Set-Content -Path $RunnerBat -Encoding ASCII
 
+$CurrentUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+if (-not $CurrentUser) {
+    $CurrentUser = (& whoami).Trim()
+}
+Write-Host "Usuario Windows detectado: $CurrentUser" -ForegroundColor DarkGray
+
 $Action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$RunnerBat`"" -WorkingDirectory $RootDir
 $Trigger = New-ScheduledTaskTrigger -AtStartup
 $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Days 3650)
-$Principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
+$Principal = New-ScheduledTaskPrincipal -UserId $CurrentUser -LogonType S4U -RunLevel Highest
 
 Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Principal $Principal -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName
@@ -34,15 +40,18 @@ Write-Host "OK: '$TaskName' registrada e iniciada en segundo plano (logs en $Log
 if ($AlsoOllama) {
     $OllamaExe = (Get-Command ollama -ErrorAction SilentlyContinue).Source
     if ($OllamaExe) {
+        $OllamaModelsDir = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { Join-Path $env:USERPROFILE ".ollama\models" }
         $OllamaBat = Join-Path $RootDir "scripts\run-ollama-background.cmd"
         @"
 @echo off
+set OLLAMA_MODELS=$OllamaModelsDir
+set OLLAMA_HOST=http://0.0.0.0:11434
 "$OllamaExe" serve >> "$LogDir\ollama.log" 2>&1
 "@ | Set-Content -Path $OllamaBat -Encoding ASCII
         $OAction = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$OllamaBat`""
         Register-ScheduledTask -TaskName "ArianaOllamaServe" -Action $OAction -Trigger $Trigger -Settings $Settings -Principal $Principal -Force | Out-Null
         Start-ScheduledTask -TaskName "ArianaOllamaServe"
-        Write-Host "OK: 'ArianaOllamaServe' registrada e iniciada en segundo plano." -ForegroundColor Green
+        Write-Host "OK: 'ArianaOllamaServe' registrada e iniciada en segundo plano (modelos en $OllamaModelsDir)." -ForegroundColor Green
     } else {
         Write-Warning "No se encontro 'ollama' en PATH para registrar ArianaOllamaServe."
     }
