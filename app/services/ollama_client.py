@@ -141,6 +141,10 @@ def _build_ollama_chat_payload(model: ModelCatalog, body: dict[str, Any], stream
         "options": options,
     }
 
+    # Disable hidden reasoning tokens on fast/pro/vision Qwen3 models so chats respond in <1.5s
+    if model.tier != "reason" and "qwen3" in (model.backend_model or "").lower():
+        payload["think"] = False
+
     if body.get("tools"):
         payload["tools"] = body["tools"]
 
