@@ -205,6 +205,16 @@ class DatasetUpdateRequest(BaseModel):
 # Serializers
 # ---------------------------------------------------------------------------
 
+def _matches_ollama_name(backend_model: str, names: set[str]) -> bool:
+    if not names:
+        return False
+    if backend_model in names or f"{backend_model}:latest" in names:
+        return True
+    if backend_model.endswith(":latest") and backend_model[:-7] in names:
+        return True
+    return False
+
+
 def _serialize_model(m: ModelCatalog, installed_names: set[str] | None = None, running_names: set[str] | None = None) -> dict[str, Any]:
     installed_names = installed_names or set()
     running_names = running_names or set()
@@ -232,8 +242,8 @@ def _serialize_model(m: ModelCatalog, installed_names: set[str] | None = None, r
         "is_public": m.is_public,
         "is_active": m.is_active,
         "sort_order": m.sort_order,
-        "is_installed_on_node": (m.backend_model in installed_names) if installed_names else None,
-        "is_loaded_in_vram": m.backend_model in running_names,
+        "is_installed_on_node": _matches_ollama_name(m.backend_model, installed_names) if installed_names else None,
+        "is_loaded_in_vram": _matches_ollama_name(m.backend_model, running_names),
         "price_history": [
             {
                 "id": p.id,

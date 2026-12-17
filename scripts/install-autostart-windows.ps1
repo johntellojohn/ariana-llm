@@ -1,0 +1,49 @@
+param(
+    [string]$TaskName = "ArianaLLMServer",
+    [switch]$AlsoOllama
+)
+
+$ErrorActionPreference = "Stop"
+$RootDir = Split-Path -Parent $PSScriptRoot
+$Py = Join-Path $RootDir ".venv\Scripts\python.exe"
+$LogDir = Join-Path $RootDir "logs"
+New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+
+if (-not (Test-Path $Py)) {
+    throw "No existe .venv. Ejecuta primero .\scripts\setup-windows.ps1"
+}
+
+Write-Host "Registrando tarea programada persistente '$TaskName' en Windows..." -ForegroundColor Cyan
+
+$RunnerBat = Join-Path $RootDir "scripts\run-background.cmd"
+@"
+@echo off
+cd /d "$RootDir"
+"$Py" -m app.run_server >> "$LogDir\server.log" 2>&1
+"@ | Set-Content -Path $RunnerBat -Encoding ASCII
+
+$Action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$RunnerBat`"" -WorkingDirectory $RootDir
+$Trigger = New-ScheduledTaskTrigger -AtStartup
+$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Days 3650)
+$Principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Highest
+
+Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -Principal $Principal -Force | Out-Null
+Start-ScheduledTask -TaskName $TaskName
+Write-Host "OK: '$TaskName' registrada e iniciada en segundo plano (logs en $LogDir\server.log)." -ForegroundColor Green
+
+if ($AlsoOllama) {
+    $OllamaExe = (Get-Command ollama -ErrorAction SilentlyContinue).Source
+    if ($OllamaExe) {
+        $OllamaBat = Join-Path $RootDir "scripts\run-ollama-background.cmd"
+        @"
+@echo off
+"$OllamaExe" serve >> "$LogDir\ollama.log" 2>&1
+"@ | Set-Content -Path $OllamaBat -Encoding ASCII
+        $OAction = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$OllamaBat`""
+        Register-ScheduledTask -TaskName "ArianaOllamaServe" -Action $OAction -Trigger $Trigger -Settings $Settings -Principal $Principal -Force | Out-Null
+        Start-ScheduledTask -TaskName "ArianaOllamaServe"
+        Write-Host "OK: 'ArianaOllamaServe' registrada e iniciada en segundo plano." -ForegroundColor Green
+    } else {
+        Write-Warning "No se encontro 'ollama' en PATH para registrar ArianaOllamaServe."
+    }
+}
