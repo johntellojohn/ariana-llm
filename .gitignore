@@ -1,0 +1,28 @@
+# Entornos y cache Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secretos, datos locales, logs y certificados SSL (NUNCA subir a Git)
+.env
+.env.*
+!.env.example
+data/
+logs/
+nginx/certs/*.pem
+nginx/certs/*.key
+nginx/certs/*.crt
+*.db
+*.sqlite
+*.sqlite3
+
+# IDEs y SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

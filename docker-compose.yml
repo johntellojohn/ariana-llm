@@ -1,0 +1,30 @@
+services:
+  api:
+    build: .
+    container_name: ariana-llm-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - PORT=${PORT:-3004}
+      - HOST_PORT=${HOST_PORT:-233}
+      - DATA_DIR=${DATA_DIR:-/app/data}
+      - ARIANA_LLM_SSL_DISABLED=1
+    ports:
+      - "${API_HOST_PORT:-3004}:${PORT:-3004}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "25m"
+        max-file: "3"
+    networks:
+      - ariana-llm-network
+
+networks:
+  ariana-llm-network:
+    driver: bridge

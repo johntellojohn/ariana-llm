@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ariana LLM — Documentación API</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header style="border-bottom:1px solid var(--border); padding:16px 28px; display:flex; align-items:center; justify-content:space-between;">
+    <a href="{{ '/app' if is_authenticated else '/login' }}" class="brand-lockup">
+      <span class="brand-mark">A</span>
+      <span>Ariana LLM <span class="muted" style="font-weight:400;">API Docs</span></span>
+    </a>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <a href="/swagger" class="btn btn-sm">OpenAPI Swagger</a>
+      {% if is_authenticated %}
+      <a href="/app" class="btn btn-primary btn-sm">Ir a Consola</a>
+      {% else %}
+      <a href="/login" class="btn btn-primary btn-sm">Iniciar sesión</a>
+      {% endif %}
+    </div>
+  </header>
+
+  <main class="docs-shell">
+    <div class="hero-banner" style="margin-bottom:28px;">
+      <div>
+        <h1 style="margin:0 0 8px; font-size:24px;">Documentación oficial — Ariana LLM API</h1>
+        <p>API 100% compatible con el estándar <strong>OpenAI</strong> (Chat Completions, Streaming SSE, Tool Calling, Visión/OCR y Embeddings). Cambia únicamente la <code>base_url</code> y tu <code>API Key</code>.</p>
+      </div>
+      <div class="mono" style="text-align:right;">
+        <div class="muted" style="font-size:11px;">BASE URL</div>
+        <div style="color:#34d399; font-weight:700; margin-top:4px;">{{ public_base_url }}/v1</div>
+      </div>
+    </div>
+
+    <section id="auth" style="margin-bottom:32px;">
+      <h2 style="font-size:18px; margin-bottom:8px;">1. Autenticación y Headers de Costo</h2>
+      <p class="muted" style="font-size:13.5px; line-height:1.6;">
+        Todas las llamadas a <code>/v1/*</code> requieren el encabezado <code>Authorization: Bearer ak_...</code> generado en la consola de Ariana LLM.
+        Cada respuesta devuelve además encabezados auditables: <code>X-Ariana-Request-Id</code>, <code>X-Ariana-Cost-USD</code> y <code>X-Ariana-Price-Version</code>.
+      </p>
+      <div class="code-block">Authorization: Bearer ak_live_TU_TOKEN_ARIANA</div>
+    </section>
+
+    <section id="models" style="margin-bottom:34px;">
+      <h2 style="font-size:18px; margin-bottom:8px;">2. Catálogo de Modelos, Equivalencias y Tarifas Vigentes</h2>
+      <p class="muted" style="font-size:13.5px; margin-bottom:14px;">
+        Las tarifas son en <strong>USD por cada 1,000,000 de tokens</strong>. Si una tarifa cambia en el futuro, tus consumos anteriores conservan el precio histórico aplicado en el momento de ejecución.
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Modelo (ID API)</th>
+              <th>Nivel / Fuerza</th>
+              <th>Equivalencia de referencia</th>
+              <th>Capacidades</th>
+              <th>Contexto</th>
+              <th>Entrada / 1M</th>
+              <th>Salida / 1M</th>
+            </tr>
+          </thead>
+          <tbody id="docsModelsBody">
+            <tr><td colspan="7" class="muted">Cargando catálogo...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="examples" style="margin-bottom:34px;">
+      <h2 style="font-size:18px; margin-bottom:12px;">3. Ejemplos listos para copiar</h2>
+
+      <h3 style="font-size:14.5px; margin:16px 0 8px;">cURL (Chat Completions)</h3>
+      <div class="code-block"><button class="btn btn-sm copy-btn" onclick="copyCode(this)">Copiar</button>curl -X POST "{{ public_base_url }}/v1/chat/completions" \
+  -H "Authorization: Bearer ak_live_TU_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "ariana-pro",
+    "messages": [
+      {"role": "system", "content": "Eres un asesor comercial amable."},
+      {"role": "user", "content": "Hola, quiero agendar una cita para mañana."}
+    ],
+    "temperature": 0.35
+  }'</div>
+
+      <h3 style="font-size:14.5px; margin:18px 0 8px;">Python (SDK oficial de OpenAI)</h3>
+      <div class="code-block"><button class="btn btn-sm copy-btn" onclick="copyCode(this)">Copiar</button>from openai import OpenAI
+
+client = OpenAI(
+    base_url="{{ public_base_url }}/v1",
+    api_key="ak_live_TU_TOKEN",
+)
+
+resp = client.chat.completions.create(
+    model="ariana-fast",
+    messages=[{"role": "user", "content": "Resume en 2 líneas qué es Ariana LLM."}],
+)
+print(resp.choices[0].message.content)</div>
+
+      <h3 style="font-size:14.5px; margin:18px 0 8px;">Node.js / TypeScript (SDK oficial de OpenAI)</h3>
+      <div class="code-block"><button class="btn btn-sm copy-btn" onclick="copyCode(this)">Copiar</button>import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "{{ public_base_url }}/v1",
+  apiKey: "ak_live_TU_TOKEN",
+});
+
+const resp = await client.chat.completions.create({
+  model: "ariana-pro",
+  messages: [{ role: "user", content: "Hola Ariana" }],
+});
+console.log(resp.choices[0].message.content);</div>
+
+      <h3 style="font-size:14.5px; margin:18px 0 8px;">Consultar tu consumo y deuda en tiempo real (<code>GET /v1/me/usage</code>)</h3>
+      <div class="code-block"><button class="btn btn-sm copy-btn" onclick="copyCode(this)">Copiar</button>curl "{{ public_base_url }}/v1/me/usage?start_date=2026-12-01&end_date=2026-12-31" \
+  -H "Authorization: Bearer ak_live_TU_TOKEN"</div>
+    </section>
+
+    <section id="eva">
+      <h2 style="font-size:18px; margin-bottom:8px;">4. Conectar desde EVA (Proveedor <code>ARIANA_LLM</code>)</h2>
+      <div class="card">
+        <ol style="margin:0; padding-left:20px; line-height:1.8; font-size:13.5px; color:var(--text-muted);">
+          <li>En la consola de <strong>Ariana LLM</strong>, ve a <strong>API Keys</strong> y crea un token dedicado para tu entorno o cliente (ej. <code>EVA Producción</code> o <code>Demo Clínica X</code>).</li>
+          <li>En <strong>EVA</strong>, registra o edita la integración <code>ARIANA_LLM</code> con:
+            <div class="code-block" style="margin:8px 0;">URL: {{ public_base_url }}/v1
+Token: ak_live_...</div>
+          </li>
+          <li>En <code>/agentes</code>, selecciona el proveedor <code>ARIANA_LLM</code> y elige el modelo según la tarea:
+            <code>ariana-fast</code> (rápido / voz), <code>ariana-pro</code> (agentes con tools), <code>ariana-vision</code> (documentos e imágenes) o <code>ariana-embed</code> (conocimiento RAG).
+          </li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function copyCode(btn) {
+      const text = btn.parentElement.innerText.replace(/^Copiar\s*/, '');
+      navigator.clipboard.writeText(text).then(() => {
+        btn.textContent = '¡Copiado!';
+        setTimeout(() => (btn.textContent = 'Copiar'), 1500);
+      });
+    }
+    fetch('/api/public/catalog')
+      .then(r => r.json())
+      .then(data => {
+        const tbody = document.getElementById('docsModelsBody');
+        if (!data.models || !data.models.length) {
+          tbody.innerHTML = '<tr><td colspan="7" class="muted">No hay modelos públicos configurados.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = data.models.map(m => `
+          <tr>
+            <td><strong class="mono">${m.alias}</strong><div class="muted" style="font-size:11.5px;">${m.display_name}</div></td>
+            <td><span class="badge badge-violet">${m.tier_label}</span></td>
+            <td style="font-size:12.5px;">${m.reference_equivalent || '—'}</td>
+            <td>${(m.capabilities || []).map(c => `<span class="badge" style="margin:1px;">${c}</span>`).join('')}</td>
+            <td class="mono">${Number(m.context_window).toLocaleString()}</td>
+            <td class="mono">$${Number(m.input_price_per_1m).toFixed(4)}</td>
+            <td class="mono">$${Number(m.output_price_per_1m).toFixed(4)}</td>
+          </tr>
+        `).join('');
+      });
+  </script>
+</body>
+</html>

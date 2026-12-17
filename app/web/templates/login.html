@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ariana LLM Platform — Iniciar sesión</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body class="login-body">
+  <header class="login-header">
+    <a href="/login" class="brand-lockup" style="color:#111827;">
+      <span class="brand-mark">A</span>
+      <span>Ariana LLM <span style="font-weight:400; color:#6b7280;">Platform</span></span>
+    </a>
+    <a href="/docs" style="font-size:13.5px; font-weight:600; color:#374151;">Documentación API →</a>
+  </header>
+
+  <main class="login-main">
+    <div class="login-box">
+      <h1>Construye sobre la plataforma Ariana LLM</h1>
+      <p class="subtitle">Inicia sesión para administrar modelos propios, tarifas históricas, tokens por cliente y consumo en tiempo real.</p>
+
+      <form id="loginForm" class="login-form">
+        <input id="identifier" class="login-input" type="text" placeholder="Usuario o correo electrónico" autocomplete="username" required />
+        <input id="password" class="login-input" type="password" placeholder="Contraseña" autocomplete="current-password" required />
+        <button id="loginBtn" class="login-btn" type="submit">Continuar</button>
+      </form>
+      <div id="loginError" class="login-error"></div>
+    </div>
+
+    <div class="login-cards">
+      <a class="login-card" href="/docs">
+        <div class="login-card-icon">📘</div>
+        <div class="login-card-title">Documentación API</div>
+        <div class="login-card-desc">Aprende a consumir endpoints OpenAI-compatible en minutos.</div>
+      </a>
+      <a class="login-card" href="/docs#models">
+        <div class="login-card-icon">⚡</div>
+        <div class="login-card-title">Modelos y Tarifas</div>
+        <div class="login-card-desc">Equivalencias de referencia, capacidades y precios vigentes por 1M tokens.</div>
+      </a>
+      <a class="login-card" href="/docs#eva">
+        <div class="login-card-icon">🔌</div>
+        <div class="login-card-title">Conectar EVA</div>
+        <div class="login-card-desc">Usa Ariana LLM en tus agentes de WhatsApp, documentos y voz.</div>
+      </a>
+      <a class="login-card" href="/swagger">
+        <div class="login-card-icon">{}</div>
+        <div class="login-card-title">Referencia OpenAPI</div>
+        <div class="login-card-desc">Explora el esquema técnico completo de rutas y parámetros.</div>
+      </a>
+    </div>
+  </main>
+
+  <script>
+    const form = document.getElementById('loginForm');
+    const errBox = document.getElementById('loginError');
+    const btn = document.getElementById('loginBtn');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errBox.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Verificando...';
+      try {
+        const res = await fetch('/api/admin/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier: document.getElementById('identifier').value.trim(),
+            password: document.getElementById('password').value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Error al iniciar sesión');
+        window.location.href = '/app';
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Continuar';
+      }
+    });
+  </script>
+</body>
+</html>

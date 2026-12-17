@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ariana LLM Platform — Consola</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-lockup">
+          <span class="brand-mark">A</span>
+          <span>ARIANA LLM</span>
+        </div>
+        <span class="sidebar-port">:{{ host_port }}</span>
+      </div>
+
+      <nav class="nav-group">
+        <button class="nav-item active" data-view="home">⌂ &nbsp;Inicio</button>
+        <button class="nav-item" data-view="models">⚡ &nbsp;Modelos y Tarifas</button>
+        <button class="nav-item" data-view="keys">🔑 &nbsp;API Keys (Tokens)</button>
+        <button class="nav-item" data-view="billing">💳 &nbsp;Consumo y Facturación</button>
+        <button class="nav-item" data-view="logs">≡ &nbsp;Logs y Auditoría</button>
+        <button class="nav-item" data-view="playground">💬 &nbsp;Playground</button>
+        <div class="nav-sep"></div>
+        <button class="nav-item" data-view="datasets">🧠 &nbsp;Entrenamiento & ML</button>
+        <button class="nav-item" data-view="nodes">🖥 &nbsp;Nodos GPU / Ollama</button>
+        <a class="nav-item" href="/docs" target="_blank">📘 &nbsp;Documentación API ↗</a>
+        <button class="nav-item" data-view="settings">⚙ &nbsp;Configuración</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div class="user-avatar">{{ admin.username[:1].upper() }}</div>
+          <div class="user-meta">
+            <div class="user-name">{{ admin.username }}</div>
+            <div class="user-role">{{ admin.role }} · v{{ version }}</div>
+          </div>
+        </div>
+        <button class="btn btn-sm" id="logoutBtn" title="Cerrar sesión">Salir</button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <!-- ==================== HOME / DASHBOARD ==================== -->
+      <section id="view-home" class="view-panel active">
+        <div class="home-layout">
+          <div>
+            <div class="hero-banner">
+              <div>
+                <h2>Ariana LLM Platform</h2>
+                <p>Tu proveedor OpenAI-compatible en GPU propia con tarifas históricas inmutables, control por token/demo y proyección multi-GPU + ML.</p>
+                <div style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap;">
+                  <a href="/docs" target="_blank" class="btn btn-primary">Leer Documentación API</a>
+                  <button class="btn" onclick="openCreateKeyModal()">+ Crear API Key</button>
+                </div>
+              </div>
+              <div style="text-align:right;" class="mono muted">
+                <div style="color:#34d399; font-weight:700;">ENDPOINT BASE</div>
+                <div style="color:#fff; margin-top:4px;">{{ public_base_url }}/v1</div>
+              </div>
+            </div>
+
+            <div class="section-header">
+              <div>
+                <h1 class="section-title">Resumen de Operación</h1>
+                <p class="section-sub">Consumo real, rendimiento y estado en vivo de la GPU.</p>
+              </div>
+              <div style="display:flex; gap:10px; align-items:center;">
+                <div class="range-pills" id="rangePills">
+                  <button class="range-pill" data-days="1">24h</button>
+                  <button class="range-pill active" data-days="7">7d</button>
+                  <button class="range-pill" data-days="14">14d</button>
+                  <button class="range-pill" data-days="30">30d</button>
+                </div>
+                <button class="btn btn-primary" onclick="openCreateKeyModal()">Create API key</button>
+              </div>
+            </div>
+
+            <div class="kpi-grid">
+              <div class="card">
+                <div class="kpi-label"><span>Total tokens</span><span id="kpiTokensSub" class="mono"></span></div>
+                <div class="kpi-value" id="kpiTotalTokens">0</div>
+                <svg class="sparkline" id="sparkTokens" viewBox="0 0 200 36" preserveAspectRatio="none"></svg>
+              </div>
+              <div class="card">
+                <div class="kpi-label"><span>Total requests</span><span id="kpiLatencySub" class="mono"></span></div>
+                <div class="kpi-value" id="kpiTotalRequests">0</div>
+                <svg class="sparkline" id="sparkRequests" viewBox="0 0 200 36" preserveAspectRatio="none"></svg>
+              </div>
+              <div class="card">
+                <div class="kpi-label"><span>Consumo periodo</span><span class="badge badge-green">USD</span></div>
+                <div class="kpi-value" id="kpiPeriodSpend">$0.0000</div>
+                <svg class="sparkline" id="sparkSpend" viewBox="0 0 200 36" preserveAspectRatio="none"></svg>
+              </div>
+              <div class="card">
+                <div class="kpi-label"><span>Por cobrar (Post-pago)</span><span class="badge badge-amber">Deuda</span></div>
+                <div class="kpi-value" id="kpiAmountDue">$0.0000</div>
+                <div class="kpi-foot" id="kpiKeysFoot">0 keys activas</div>
+              </div>
+              <div class="card">
+                <div class="kpi-label"><span>Balance créditos (Pre-pago)</span><span class="badge badge-cyan">Créditos</span></div>
+                <div class="kpi-value" id="kpiCreditBalance">$0.0000</div>
+                <div class="kpi-foot"><button class="btn btn-sm" style="margin-top:6px;" onclick="switchView('billing')">Ver estado de cuenta</button></div>
+              </div>
+              <div class="card">
+                <div class="kpi-label"><span>GPU & Nodos</span><span id="kpiNodesBadge" class="badge">0/0</span></div>
+                <div class="kpi-value" id="kpiGpuMem" style="font-size:17px;">Detectando...</div>
+                <div class="bar-track"><div class="bar-fill" id="kpiGpuBar" style="width:0%;"></div></div>
+                <div class="kpi-foot" id="kpiGpuFoot" style="margin-top:6px;">Sin lectura nvidia-smi</div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="section-header" style="margin-bottom:10px;">
+                <div>
+                  <h3 style="margin:0; font-size:15px;">Modelos cargados actualmente en VRAM (Ollama ps)</h3>
+                  <p class="section-sub">Monitoreo en vivo para equilibrar VRAM con Ariana VozLab.</p>
+                </div>
+                <button class="btn btn-sm" onclick="loadDashboard()">↻ Actualizar</button>
+              </div>
+              <div id="homeRunningModels" class="muted" style="font-size:13px;">Cargando...</div>
+            </div>
+          </div>
+
+          <!-- Right rail: Recommended Models -->
+          <aside class="card" style="padding:16px;">
+            <div class="rail-title">Catálogo de modelos</div>
+            <div id="homeModelsRail" style="display:flex; flex-direction:column; gap:6px;"></div>
+            <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border);">
+              <button class="btn" style="width:100%; justify-content:center;" onclick="switchView('models')">Administrar modelos y precios</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ==================== MODELS & PRICING ==================== -->
+      <section id="view-models" class="view-panel">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Modelos y Tarifas Versionadas</h1>
+            <p class="section-sub">Asigna precios por nivel/fuerza. Cada cambio crea una nueva versión de tarifa sin modificar consumos anteriores.</p>
+          </div>
+          <button class="btn btn-primary" onclick="openCreateModelModal()">+ Nuevo Modelo</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Alias Ariana</th>
+                <th>Nivel y Equivalencia de Referencia</th>
+                <th>Motor / Ollama</th>
+                <th>VRAM / Keep Alive</th>
+                <th>Tarifa Vigente (USD / 1M)</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="modelsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== API KEYS ==================== -->
+      <section id="view-keys" class="view-panel">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">API Keys (Un token por Demo / Cliente)</h1>
+            <p class="section-sub">Controla quién consume qué modelo, aplica límites de gasto y audita cada demo por separado.</p>
+          </div>
+          <button class="btn btn-primary" onclick="openCreateKeyModal()">+ Crear API Key</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nombre / Cliente</th>
+                <th>Prefijo</th>
+                <th>Modo Cobro</th>
+                <th>Modelos</th>
+                <th>Consumo</th>
+                <th>Deuda / Saldo</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="keysTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== BILLING / STATEMENTS ==================== -->
+      <section id="view-billing" class="view-panel">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Consumo y Facturación Histórica</h1>
+            <p class="section-sub">Consulta cuánto consumió cada cliente y cuánto debe, respetando el precio exacto vigente en cada fecha.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn" onclick="openLedgerModal()">+ Registrar Pago / Recarga</button>
+            <button class="btn btn-accent" onclick="exportBillingCsv()">⬇ Exportar CSV</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px; display:flex; gap:12px; flex-wrap:wrap; align-items:end;">
+          <div class="field" style="min-width:220px;">
+            <label>Cliente / API Key</label>
+            <select id="billKeySelect" class="select"><option value="">Todos los clientes</option></select>
+          </div>
+          <div class="field">
+            <label>Desde</label>
+            <input id="billStartDate" type="date" class="input" />
+          </div>
+          <div class="field">
+            <label>Hasta</label>
+            <input id="billEndDate" type="date" class="input" />
+          </div>
+          <button class="btn btn-primary" onclick="loadBilling()">Consultar</button>
+        </div>
+
+        <div class="kpi-grid" style="grid-template-columns:repeat(4, minmax(0, 1fr));">
+          <div class="card">
+            <div class="kpi-label">Consumo del periodo</div>
+            <div class="kpi-value" id="billPeriodCost">$0.0000</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">Consumido acumulado</div>
+            <div class="kpi-value" id="billLifetimeConsumed">$0.0000</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">Pagos recibidos</div>
+            <div class="kpi-value" id="billLifetimePaid">$0.0000</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">Pendiente / Crédito</div>
+            <div class="kpi-value" id="billBalanceDue">$0.0000</div>
+          </div>
+        </div>
+
+        <h3 style="margin:18px 0 10px; font-size:15px;">Desglose por Modelo y Versión de Tarifa Histórica</h3>
+        <div class="table-wrap" style="margin-bottom:20px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Modelo</th>
+                <th>Versión Tarifa</th>
+                <th>Precio Aplicado (In / Out por 1M)</th>
+                <th>Vigencia Consumo</th>
+                <th>Requests</th>
+                <th>Tokens (In / Out)</th>
+                <th>Subtotal USD</th>
+              </tr>
+            </thead>
+            <tbody id="billTariffBody"></tbody>
+          </table>
+        </div>
+
+        <div id="billLedgerContainer" style="display:none;">
+          <h3 style="margin:18px 0 10px; font-size:15px;">Movimientos de Pagos y Recargas</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Tipo</th>
+                  <th>Monto USD</th>
+                  <th>Referencia</th>
+                  <th>Nota</th>
+                  <th>Registrado por</th>
+                </tr>
+              </thead>
+              <tbody id="billLedgerBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== LOGS ==================== -->
+      <section id="view-logs" class="view-panel">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Logs y Auditoría de Peticiones</h1>
+            <p class="section-sub">Cada petición congela tokens, latencia, versión de tarifa y costo exacto.</p>
+          </div>
+          <button class="btn" onclick="loadLogs()">↻ Actualizar</button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Fecha UTC</th>
+                <th>API Key / Cliente</th>
+                <th>Modelo</th>
+                <th>Tokens (In / Out)</th>
+                <th>Tarifa Aplicada</th>
+                <th>Costo USD</th>
+                <th>Latencia / Vel.</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody id="logsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== PLAYGROUND ==================== -->
+      <section id="view-playground" class="view-panel">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Playground de Modelos</h1>
+            <p class="section-sub">Prueba respuestas, tiempos y costo estimado antes de activar un modelo en EVA.</p>
+          </div>
+        </div>
+
+        <div class="pg-layout">
+          <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+            <div class="field">
+              <label>Modelo Ariana</label>
+              <select id="pgModel" class="select"></select>
+            </div>
+            <div class="field">
+              <label>Temperatura</label>
+              <input id="pgTemp" type="number" step="0.05" min="0" max="2" value="0.35" class="input" />
+            </div>
+            <div class="field">
+              <label>System Prompt</label>
+              <textarea id="pgSystem" class="textarea" placeholder="Ej. Eres un asistente médico amable de Ariana..."></textarea>
+            </div>
+            <button class="btn" onclick="clearPlayground()">Limpiar conversación</button>
+            <div id="pgMetrics" class="muted mono" style="font-size:11.5px; line-height:1.6;"></div>
+          </div>
+
+          <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+            <div id="pgChatBox" class="chat-box">
+              <div class="muted" style="font-size:13px;">Escribe un mensaje abajo para probar el modelo seleccionado.</div>
+            </div>
+            <div style="display:flex; gap:10px;">
+              <input id="pgInput" class="input" placeholder="Escribe un mensaje de prueba..." onkeydown="if(event.key==='Enter') sendPlayground();" />
+              <button id="pgSendBtn" class="btn btn-primary" onclick="sendPlayground()">Enviar</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== DATASETS / ML ==================== -->
+      <section id="view-datasets" class="view-panel">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Entrenamiento & Machine Learning (Datasets)</h1>
+            <p class="section-sub">Activa la captura opt-in en tokens de prueba, aprueba los mejores ejemplos y exporta JSONL listo para QLoRA / Unsloth.</p>
+          </div>
+          <a href="/api/admin/datasets/export.jsonl?only_approved=true" class="btn btn-accent">⬇ Exportar JSONL (Aprobados)</a>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div style="font-weight:700; margin-bottom:6px;">Ruta de evolución a modelos propios Ariana</div>
+          <div class="muted" style="font-size:13px; line-height:1.6;">
+            <strong>1. Nivel inmediato:</strong> crear modelos especializados con perfiles/Modelfiles en Ollama.<br/>
+            <strong>2. Recolección curada:</strong> activar <code>capture_dataset_opt_in</code> en API Keys autorizadas y aprobar las mejores respuestas aquí.<br/>
+            <strong>3. Fine-tuning QLoRA (Unsloth):</strong> entrenar con el JSONL exportado sobre Qwen 8B/14B e importar el GGUF resultante en Ollama como <code>ariana-salud-v1</code> o <code>ariana-ventas-v1</code>.
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Modelo</th>
+                <th>Vertical</th>
+                <th>Muestra</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="datasetsTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== NODES / OLLAMA ==================== -->
+      <section id="view-nodes" class="view-panel">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Nodos GPU y Motor Ollama / vLLM</h1>
+            <p class="section-sub">Hoy opera tu RTX 5070 Ti local; mañana agrega nuevos servidores GPU sin cambiar ningún token ni URL.</p>
+          </div>
+          <button class="btn btn-primary" onclick="openCreateNodeModal()">+ Agregar Nodo GPU</button>
+        </div>
+
+        <div id="nodesContainer" style="display:flex; flex-direction:column; gap:16px;"></div>
+      </section>
+
+      <!-- ==================== SETTINGS ==================== -->
+      <section id="view-settings" class="view-panel">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Configuración de Plataforma</h1>
+            <p class="section-sub">Seguridad de acceso y datos de integración pública.</p>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="card">
+            <h3 style="margin-top:0;">Cambiar contraseña de administrador</h3>
+            <div class="field" style="margin-bottom:10px;">
+              <label>Contraseña actual</label>
+              <input id="curPass" type="password" class="input" />
+            </div>
+            <div class="field" style="margin-bottom:14px;">
+              <label>Nueva contraseña (mínimo 8 caracteres)</label>
+              <input id="newPass" type="password" class="input" />
+            </div>
+            <button class="btn btn-primary" onclick="changeAdminPassword()">Actualizar contraseña</button>
+          </div>
+          <div class="card">
+            <h3 style="margin-top:0;">Datos del Endpoint Público</h3>
+            <p class="muted" style="font-size:13px;">Configura esta URL en EVA dentro de la integración <code>ARIANA_LLM</code>:</p>
+            <div class="code-block" style="margin-top:10px;">{{ public_base_url }}/v1</div>
+            <p class="muted" style="font-size:12.5px; margin-top:12px;">Puerto SSL: <strong class="mono">{{ host_port }}</strong> · Base de datos persistida en <code>./data/</code>.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== MODALS ==================== -->
+  <div id="modalBackdrop" class="modal-backdrop">
+    <div class="modal" id="modalContent"></div>
+  </div>
+  <div id="toast" class="toast"></div>
+
+  <script>
+    window.ARIANA_PUBLIC_URL = {{ public_base_url | tojson }};
+  </script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

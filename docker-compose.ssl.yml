@@ -1,0 +1,22 @@
+services:
+  nginx:
+    image: nginx:latest
+    container_name: ariana-llm-ssl
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-233}:${HOST_PORT:-233}"
+    environment:
+      - HOST_PORT=${HOST_PORT:-233}
+      - PORT=${PORT:-3004}
+    volumes:
+      - ./docker/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "25m"
+        max-file: "3"
+    depends_on:
+      - api
+    networks:
+      - ariana-llm-network
