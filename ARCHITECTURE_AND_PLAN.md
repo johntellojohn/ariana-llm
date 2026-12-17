@@ -240,11 +240,11 @@ Sin tocar ni romper `OPENAI` ni `DEEPSEEK`:
   - Vista de **Consumo y Facturación** ("cuánto consumí y cuánto debo", desglose por precio histórico, registro de pagos/recargas, export CSV).
   - **Logs**, **Playground interactivo** y **Documentación API** integrada con ejemplos copiables.
 
-- [ ] **Fase 3 — Integración en EVA (`ARIANA_LLM`) + Pruebas reales en RTX 5070 Ti:**
-  - Desplegar `ariana-llm` en `DESKTOP-74SUS70` (`C:\servicios\ariana-llm`, puerto `:233` SSL) + arranque persistente en segundo plano junto a `ariana-vozlab`.
-  - Descargar en Ollama `qwen3:8b`, `qwen2.5vl:7b` y `bge-m3`.
-  - Integrar proveedor `ARIANA_LLM` en `eva` (`integracions`, `llm_models`, `OpenAIIntegrationResolver`, `AiAgentLlmRuntimeResolver`, `/agentes`) con tests automatizados.
-  - Probar un agente real de EVA con WhatsApp + tool calling + lectura de comprobante (`ariana-vision`) y validar el registro exacto de tokens y costo en el panel de Ariana LLM.
+- [~] **Fase 3 — Integración en EVA (`ARIANA_LLM`) + Pruebas reales en RTX 5070 Ti:** *(Código completado y validado en pruebas; listo para push, migración en EVA y prueba real)*
+  - [x] Desplegado `ariana-llm` en `DESKTOP-74SUS70` (`C:\servicios\ariana-llm`, puerto `:233` SSL) con Ollama `1/1 online` y los 6 modelos descargados (`qwen3:8b`, `qwen2.5:14b`, `qwen2.5vl:7b`, `bge-m3`, `deepseek-r1:14b`, `qwen2.5-coder:14b`).
+  - [x] Script de persistencia en segundo plano Windows (`scripts/install-autostart-windows.ps1`) + fix visual de tag `:latest` (`bge-m3:latest`).
+  - [x] Integración del proveedor `ARIANA_LLM` en `eva` (`2026_12_17_000001_insert_ariana_llm_integration_and_models.php`, `OpenAIIntegrationResolver`, `AiAgentLlmRuntimeResolver`, `AiAgentConfigurationService`, `AiAgentEmbeddingService`, `AiTokenUsageService` con saldo en vivo `/v1/me/usage`, `IntegracionesCuentasComponent` y `ArianaLlmIntegrationTest` `3 passed, 27 assertions`).
+  - [ ] Hacer commit/push de ambos repos, correr `php artisan migrate` en EVA, pegar el API Key generado en `https://sigcenter.ddns.net:233/app` y probar un agente real con tools + visión.
 
 - [ ] **Fase 4 — Escalabilidad Multi-Nodo, Datasets ML y Audio API:**
   - Alta de nodos remotos (`vLLM` / Ollama en nuevas GPUs) desde el panel sin downtime.
