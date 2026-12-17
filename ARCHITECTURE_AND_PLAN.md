@@ -240,13 +240,39 @@ Sin tocar ni romper `OPENAI` ni `DEEPSEEK`:
   - Vista de **Consumo y Facturación** ("cuánto consumí y cuánto debo", desglose por precio histórico, registro de pagos/recargas, export CSV).
   - **Logs**, **Playground interactivo** y **Documentación API** integrada con ejemplos copiables.
 
-- [~] **Fase 3 — Integración en EVA (`ARIANA_LLM`) + Pruebas reales en RTX 5070 Ti:** *(Código completado y validado en pruebas; listo para push, migración en EVA y prueba real)*
-  - [x] Desplegado `ariana-llm` en `DESKTOP-74SUS70` (`C:\servicios\ariana-llm`, puerto `:233` SSL) con Ollama `1/1 online` y los 6 modelos descargados (`qwen3:8b`, `qwen2.5:14b`, `qwen2.5vl:7b`, `bge-m3`, `deepseek-r1:14b`, `qwen2.5-coder:14b`).
-  - [x] Script de persistencia en segundo plano Windows (`scripts/install-autostart-windows.ps1`) + fix visual de tag `:latest` (`bge-m3:latest`).
-  - [x] Integración del proveedor `ARIANA_LLM` en `eva` (`2026_12_17_000001_insert_ariana_llm_integration_and_models.php`, `OpenAIIntegrationResolver`, `AiAgentLlmRuntimeResolver`, `AiAgentConfigurationService`, `AiAgentEmbeddingService`, `AiTokenUsageService` con saldo en vivo `/v1/me/usage`, `IntegracionesCuentasComponent` y `ArianaLlmIntegrationTest` `3 passed, 27 assertions`).
-  - [ ] Hacer commit/push de ambos repos, correr `php artisan migrate` en EVA, pegar el API Key generado en `https://sigcenter.ddns.net:233/app` y probar un agente real con tools + visión.
+- [x] **Fase 3 — Integración en EVA (`ARIANA_LLM`) + Despliegue real en RTX 5070 Ti:** *(Completada y respondiendo en vivo desde EVA)*
+  - [x] Desplegado `ariana-llm` en `DESKTOP-74SUS70` (`C:\servicios\ariana-llm`, puerto `:233` SSL → `https://sigcenter.ddns.net:233`) con Ollama `1/1 online` y los 6 modelos descargados (`qwen3:8b`, `qwen2.5:14b`, `qwen2.5vl:7b`, `bge-m3`, `deepseek-r1:14b`, `qwen2.5-coder:14b`).
+  - [x] Persistencia en segundo plano en Windows vía Task Scheduler (`ArianaLLMServer` + `ArianaOllamaServe` con `OLLAMA_MAX_LOADED_MODELS=2`, `OLLAMA_NUM_PARALLEL=2`, `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`) y optimización `think: false` en Qwen3 para chat rápido (`ef2de13`, `c62519c`).
+  - [x] Fix visual de detección de tags `:latest` (`bge-m3:latest`) en el panel de modelos.
+  - [x] Integración completa del proveedor `ARIANA_LLM` en `eva` (`2026_12_17_000001_insert_ariana_llm_integration_and_models.php`, `OpenAIIntegrationResolver`, `AiAgentLlmRuntimeResolver`, `AiAgentConfigurationService`, `AiAgentEmbeddingService`, `AiTokenUsageService` con saldo en vivo `/v1/me/usage`, `IntegracionesCuentasComponent`, fix anti-repetición de saludo en `AiAgentWorkspaceChatService` y `ArianaLlmIntegrationTest` `3 passed, 27 assertions`).
+  - [x] Token `ak_live_...` creado en consola `:233`, conectado en EVA (`arianaoficial.sigcrm.pro`) y primer agente real (`ariana ia`) respondiendo desde la RTX 5070 Ti con embeddings y consumo registrado en SQLite (`128.7 tok/s`, 100% GPU).
 
-- [ ] **Fase 4 — Escalabilidad Multi-Nodo, Datasets ML y Audio API:**
-  - Alta de nodos remotos (`vLLM` / Ollama en nuevas GPUs) desde el panel sin downtime.
-  - Módulo **Entrenamiento & Datasets**: revisión de conversaciones `opt-in`, etiquetado por vertical y exportación JSONL lista para QLoRA/Unsloth + importación de modelos propios en Ollama.
-  - Endpoint `/v1/audio/transcriptions` en `ariana-llm` enrutado internamente al Faster-Whisper de `ariana-vozlab` (unificando facturación sin duplicar VRAM).
+- [ ] **Fase 4 — Validaciones avanzadas + Escalabilidad Multi-Nodo, ML y Audio API (Evolución):**
+  - [ ] **Pruebas funcionales adicionales en EVA:** validar tool calling completo (agendar citas / procesos con `ariana-pro`), prueba de lectura de comprobante/factura con `ariana-vision`, y prueba comercial de cambio de tarifa `v1 → v2` en **Consumo y Facturación** + export CSV.
+  - [ ] **VozLab + Ariana LLM ($0 total):** probar un agente de llamadas con `ARIANA_VOZLAB` + `ARIANA_LLM` (`ariana-fast`) para llamadas 100% locales sin costo de tokens.
+  - [ ] **Multi-Nodo GPU:** registrar futuros servidores GPU (`RTX 5090` / Linux `vLLM`) desde **Nodos GPU** para alojar `ariana-ultra` (32B) y `ariana-max` (70B+) sin downtime.
+  - [ ] **Machine Learning / Modelos Propios:** activar captura `opt-in` en tokens de prueba, curar ejemplos en **Entrenamiento & ML**, exportar JSONL para QLoRA (Unsloth) e importar modelos verticales propios (`ariana-salud-v1`, `ariana-ventas-v1`).
+  - [ ] **Audio API unificada:** exponer `/v1/audio/transcriptions` en `ariana-llm` enrutado internamente al Faster-Whisper de `ariana-vozlab` (unificando facturación sin duplicar VRAM).
+
+---
+
+## 10. Estado actual / Handoff
+
+### 10.1 Repositorios y commits actuales (`origin/main`)
+1. **`ariana-llm`** (`https://github.com/johntellojohn/ariana-llm.git`, rama `main`, commit **`ef2de13`**):
+   - Core FastAPI OpenAI-compatible, tarifas versionadas inmutables (`model_price_history` + `usage_logs`), consola web marca Ariana LLM (`/login`, `/app`, `/docs`), Docker + Nginx SSL `:233`, Windows nativo SSL `:233`, autostart Task Scheduler (`ArianaLLMServer` + `ArianaOllamaServe`), tuning VRAM (`OLLAMA_MAX_LOADED_MODELS=2`, `think: false` en Qwen3) y `8 passed` en `pytest`.
+   - **Servidor activo:** Windows `DESKTOP-74SUS70` (`192.168.100.33`, **RTX 5070 Ti 16 GB VRAM**, 2.17 TB libres) en `C:\servicios\ariana-llm` → `https://sigcenter.ddns.net:233`.
+   - **Modelos instalados en Ollama (`0.40.21`):** `qwen3:8b` (`ariana-fast`), `qwen2.5:14b` (`ariana-pro`), `qwen2.5vl:7b` (`ariana-vision`), `bge-m3` (`ariana-embed`), `deepseek-r1:14b` (`ariana-reason`), `qwen2.5-coder:14b` (`ariana-coder`).
+2. **`eva`** (rama `main`, commit **`d5c3fe51a`**):
+   - Integración `ARIANA_LLM` + migración `2026_12_17_000001` + resolvers + tarjeta en `/integraciones-cuentas` + selector en `/agentes` + consulta de saldo en vivo `/v1/me/usage` + fix anti-bucle de saludo (`ArianaLlmIntegrationTest`: `3 passed, 27 assertions`; `CentroCallsComponentTest`: `12 passed`).
+
+### 10.2 Comandos útiles de operación en `DESKTOP-74SUS70`
+- **Ver logs del servidor:** `powershell -Command "Get-Content C:\servicios\ariana-llm\logs\server.log -Tail 30"`
+- **Ver logs de Ollama:** `powershell -Command "Get-Content C:\servicios\ariana-llm\logs\ollama.log -Tail 30"`
+- **Ver modelos cargados en VRAM:** `ollama ps` y `nvidia-smi`
+- **Actualizar código y reiniciar limpio:**
+  ```powershell
+  cd C:\servicios\ariana-llm
+  git pull origin main
+  powershell -ExecutionPolicy Bypass -File .\scripts\install-autostart-windows.ps1 -AlsoOllama
+  ```
