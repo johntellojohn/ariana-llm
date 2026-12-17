@@ -28,6 +28,13 @@ if (-not $CurrentUser) {
 }
 Write-Host "Usuario Windows detectado: $CurrentUser" -ForegroundColor DarkGray
 
+Write-Host "Deteniendo instancias previas de Ariana LLM..." -ForegroundColor DarkGray
+try { Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue } catch {}
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -like "*app.run_server*" -and $_.CommandLine -like "*ariana-llm*" } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Seconds 1
+
 $Action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$RunnerBat`"" -WorkingDirectory $RootDir
 $Trigger = New-ScheduledTaskTrigger -AtStartup
 $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Days 3650)
@@ -40,12 +47,22 @@ Write-Host "OK: '$TaskName' registrada e iniciada en segundo plano (logs en $Log
 if ($AlsoOllama) {
     $OllamaExe = (Get-Command ollama -ErrorAction SilentlyContinue).Source
     if ($OllamaExe) {
+        Write-Host "Reiniciando Ollama con OLLAMA_MAX_LOADED_MODELS=2 (evita recarga entre chat y embeddings)..." -ForegroundColor DarkGray
+        try { Stop-ScheduledTask -TaskName "ArianaOllamaServe" -ErrorAction SilentlyContinue } catch {}
+        Get-Process -Name "ollama*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+
         $OllamaModelsDir = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { Join-Path $env:USERPROFILE ".ollama\models" }
         $OllamaBat = Join-Path $RootDir "scripts\run-ollama-background.cmd"
         @"
 @echo off
 set OLLAMA_MODELS=$OllamaModelsDir
 set OLLAMA_HOST=http://0.0.0.0:11434
+set OLLAMA_MAX_LOADED_MODELS=2
+set OLLAMA_NUM_PARALLEL=2
+set OLLAMA_FLASH_ATTENTION=1
+set OLLAMA_KV_CACHE_TYPE=q8_0
+set OLLAMA_KEEP_ALIVE=30m
 "$OllamaExe" serve >> "$LogDir\ollama.log" 2>&1
 "@ | Set-Content -Path $OllamaBat -Encoding ASCII
         $OAction = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$OllamaBat`""
@@ -55,4 +72,12 @@ set OLLAMA_HOST=http://0.0.0.0:11434
     } else {
         Write-Warning "No se encontro 'ollama' en PATH para registrar ArianaOllamaServe."
     }
+}
+
+Start-Sleep -Seconds 3
+$Listening = netstat -ano | Select-String ":233\s"
+if ($Listening) {
+    Write-Host "VERIFICADO: Puerto 233 escuchando correctamente." -ForegroundColor Green
+} else {
+    Write-Warning "El puerto 233 aun no aparece en netstat. Revisa: Get-Content $LogDir\server.log -Tail 30"
 }
