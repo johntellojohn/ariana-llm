@@ -141,9 +141,18 @@ def _build_ollama_chat_payload(model: ModelCatalog, body: dict[str, Any], stream
         "options": options,
     }
 
-    # Disable hidden reasoning tokens on fast/pro/vision Qwen3 models so chats respond in <1.5s
-    if model.tier != "reason" and "qwen3" in (model.backend_model or "").lower():
+    # Disable hidden reasoning tokens on fast/pro/vision Qwen3 models so responses are fast and never empty
+    backend_lower = (model.backend_model or "").lower()
+    if model.tier != "reason" and "qwen3" in backend_lower:
         payload["think"] = False
+        options.setdefault("repeat_penalty", 1.05)
+        if "vl" in backend_lower:
+            # Ensure vision OCR models never exhaust max_tokens before emitting content
+            if "num_predict" in options and int(options["num_predict"]) < 1600:
+                options["num_predict"] = 1600
+            msgs = payload["messages"]
+            if msgs and isinstance(msgs[-1].get("content"), str) and "/no_think" not in msgs[-1]["content"]:
+                msgs[-1]["content"] = (msgs[-1]["content"] + " /no_think").strip()
 
     if body.get("tools"):
         payload["tools"] = body["tools"]
@@ -217,7 +226,9 @@ async def run_chat_completion(
 
         total_ms = int((time.perf_counter() - started) * 1000)
         msg = data.get("message") or {}
-        content = msg.get("content") or ""
+        content = (msg.get("content") or "").strip()
+        if not content and msg.get("thinking"):
+            content = str(msg.get("thinking")).strip()
         tool_calls = _format_ollama_tool_calls(msg.get("tool_calls"))
         prompt_tokens = int(data.get("prompt_eval_count") or _estimate_tokens_from_text(json.dumps(body.get("messages", []))))
         completion_tokens = int(data.get("eval_count") or _estimate_tokens_from_text(content))
