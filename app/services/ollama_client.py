@@ -160,22 +160,42 @@ def _build_ollama_chat_payload(model: ModelCatalog, body: dict[str, Any], stream
     return payload
 
 
+_SHARED_CLIENT: httpx.AsyncClient | None = None
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    global _SHARED_CLIENT
+    if _SHARED_CLIENT is None or _SHARED_CLIENT.is_closed:
+        _SHARED_CLIENT = httpx.AsyncClient(
+            timeout=httpx.Timeout(300.0, connect=15.0),
+            limits=httpx.Limits(max_connections=40, max_keepalive_connections=20, keepalive_expiry=60.0),
+        )
+    return _SHARED_CLIENT
+
+
 async def _fetch_remote_images_if_needed(messages: list[dict[str, Any]]) -> None:
-    """Resolve HTTP(S) image_url entries into base64 for Ollama compatibility."""
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        for msg in messages:
-            imgs = msg.get("images")
-            if not imgs:
-                continue
-            resolved: list[str] = []
-            for img in imgs:
-                if isinstance(img, str) and (img.startswith("http://") or img.startswith("https://")):
-                    r = await client.get(img)
-                    r.raise_for_status()
-                    resolved.append(base64.b64encode(r.content).decode("ascii"))
-                else:
-                    resolved.append(img)
-            msg["images"] = resolved
+    """Resolve HTTP(S) image_url entries into base64 for Ollama compatibility (no-op when no images)."""
+    has_remote = any(
+        isinstance(img, str) and (img.startswith("http://") or img.startswith("https://"))
+        for msg in messages
+        for img in (msg.get("images") or [])
+    )
+    if not has_remote:
+        return
+    client = _get_http_client()
+    for msg in messages:
+        imgs = msg.get("images")
+        if not imgs:
+            continue
+        resolved: list[str] = []
+        for img in imgs:
+            if isinstance(img, str) and (img.startswith("http://") or img.startswith("https://")):
+                r = await client.get(img, timeout=20.0)
+                r.raise_for_status()
+                resolved.append(base64.b64encode(r.content).decode("ascii"))
+            else:
+                resolved.append(img)
+        msg["images"] = resolved
 
 
 async def run_chat_completion(
@@ -186,14 +206,14 @@ async def run_chat_completion(
 ) -> ChatCompletionResult:
     started = time.perf_counter()
     base = node.base_url.rstrip("/")
+    client = _get_http_client()
 
     if node.engine == "ollama":
         payload = _build_ollama_chat_payload(model, body, stream=False)
         await _fetch_remote_images_if_needed(payload["messages"])
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=15.0)) as client:
-            resp = await client.post(f"{base}/api/chat", json=payload, headers=_node_headers(node))
-            resp.raise_for_status()
-            data = resp.json()
+        resp = await client.post(f"{base}/api/chat", json=payload, headers=_node_headers(node))
+        resp.raise_for_status()
+        data = resp.json()
 
         total_ms = int((time.perf_counter() - started) * 1000)
         msg = data.get("message") or {}
@@ -238,10 +258,9 @@ async def run_chat_completion(
     proxy_body["model"] = model.backend_model
     proxy_body["stream"] = False
     url = base if base.endswith("/chat/completions") else (f"{base}/chat/completions" if base.endswith("/v1") else f"{base}/v1/chat/completions")
-    async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=15.0)) as client:
-        resp = await client.post(url, json=proxy_body, headers=_node_headers(node))
-        resp.raise_for_status()
-        data = resp.json()
+    resp = await client.post(url, json=proxy_body, headers=_node_headers(node))
+    resp.raise_for_status()
+    data = resp.json()
 
     total_ms = int((time.perf_counter() - started) * 1000)
     data["model"] = model.alias
@@ -405,10 +424,10 @@ async def run_embeddings(
             "input": inputs,
             "keep_alive": model.keep_alive or "30m",
         }
-        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
-            resp = await client.post(f"{base}/api/embed", json=payload, headers=_node_headers(node))
-            resp.raise_for_status()
-            data = resp.json()
+        client = _get_http_client()
+        resp = await client.post(f"{base}/api/embed", json=payload, headers=_node_headers(node), timeout=120.0)
+        resp.raise_for_status()
+        data = resp.json()
 
         total_ms = int((time.perf_counter() - started) * 1000)
         embeddings = data.get("embeddings") or []

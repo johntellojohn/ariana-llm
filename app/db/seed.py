@@ -23,7 +23,7 @@ INITIAL_MODELS: list[dict] = [
         "capabilities": ["chat", "streaming", "tools", "json"],
         "context_window": 16384,
         "vram_estimate_gb": Decimal("5.00"),
-        "keep_alive": "30m",
+        "keep_alive": "24h",
         "default_temperature": Decimal("0.35"),
         "input_price": Decimal("0.08000000"),
         "output_price": Decimal("0.24000000"),

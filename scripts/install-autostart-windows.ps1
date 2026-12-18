@@ -62,7 +62,7 @@ set OLLAMA_MAX_LOADED_MODELS=2
 set OLLAMA_NUM_PARALLEL=2
 set OLLAMA_FLASH_ATTENTION=1
 set OLLAMA_KV_CACHE_TYPE=q8_0
-set OLLAMA_KEEP_ALIVE=30m
+set OLLAMA_KEEP_ALIVE=24h
 "$OllamaExe" serve >> "$LogDir\ollama.log" 2>&1
 "@ | Set-Content -Path $OllamaBat -Encoding ASCII
         $OAction = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$OllamaBat`""
