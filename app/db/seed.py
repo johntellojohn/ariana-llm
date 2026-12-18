@@ -67,6 +67,24 @@ INITIAL_MODELS: list[dict] = [
         "sort_order": 30,
     },
     {
+        "alias": "ariana-ocr",
+        "display_name": "Ariana OCR Pro",
+        "tier": "vision",
+        "tier_label": "Nivel 2+ — Visión & OCR Alta Precisión",
+        "reference_equivalent": "Ref. tipo GPT-4o Visión compacto (OCR médico, CIE-10 y tablas)",
+        "description": "Motor OCR/Visión de nueva generación (Qwen3-VL 8B) de alta precisión para documentos médicos, códigos CIE-10, comprobantes, facturas y tablas escaneadas.",
+        "backend_model": "qwen3-vl:8b",
+        "capabilities": ["chat", "streaming", "vision", "ocr", "json"],
+        "context_window": 16384,
+        "vram_estimate_gb": Decimal("6.20"),
+        "keep_alive": "5m",
+        "default_temperature": Decimal("0.00"),
+        "input_price": Decimal("0.25000000"),
+        "output_price": Decimal("0.70000000"),
+        "is_public": True,
+        "sort_order": 35,
+    },
+    {
         "alias": "ariana-embed",
         "display_name": "Ariana Embed",
         "tier": "embed",
@@ -156,46 +174,47 @@ def run_seed(db: Session) -> None:
         db.add(node)
         db.flush()
 
-    # 3. Starter Ariana model catalog + initial v1 price history
-    existing_model = db.scalar(select(ModelCatalog).limit(1))
-    if existing_model is None:
-        now = utcnow()
-        for spec in INITIAL_MODELS:
-            model = ModelCatalog(
-                alias=spec["alias"],
-                display_name=spec["display_name"],
-                tier=spec["tier"],
-                tier_label=spec["tier_label"],
-                reference_equivalent=spec["reference_equivalent"],
-                description=spec["description"],
-                node_id=node.id,
-                backend_model=spec["backend_model"],
-                capabilities_json=json.dumps(spec["capabilities"]),
-                context_window=spec["context_window"],
-                vram_estimate_gb=spec["vram_estimate_gb"],
-                keep_alive=spec["keep_alive"],
-                default_temperature=spec["default_temperature"],
-                current_input_price_per_1m=spec["input_price"],
-                current_output_price_per_1m=spec["output_price"],
-                currency="USD",
-                is_public=spec["is_public"],
-                is_active=True,
-                sort_order=spec["sort_order"],
-            )
-            db.add(model)
-            db.flush()
+    # 3. Starter Ariana model catalog + initial v1 price history (idempotent per alias so new models are added safely on upgrades)
+    existing_aliases = set(db.scalars(select(ModelCatalog.alias)).all())
+    now = utcnow()
+    for spec in INITIAL_MODELS:
+        if spec["alias"] in existing_aliases:
+            continue
+        model = ModelCatalog(
+            alias=spec["alias"],
+            display_name=spec["display_name"],
+            tier=spec["tier"],
+            tier_label=spec["tier_label"],
+            reference_equivalent=spec["reference_equivalent"],
+            description=spec["description"],
+            node_id=node.id,
+            backend_model=spec["backend_model"],
+            capabilities_json=json.dumps(spec["capabilities"]),
+            context_window=spec["context_window"],
+            vram_estimate_gb=spec["vram_estimate_gb"],
+            keep_alive=spec["keep_alive"],
+            default_temperature=spec["default_temperature"],
+            current_input_price_per_1m=spec["input_price"],
+            current_output_price_per_1m=spec["output_price"],
+            currency="USD",
+            is_public=spec["is_public"],
+            is_active=True,
+            sort_order=spec["sort_order"],
+        )
+        db.add(model)
+        db.flush()
 
-            db.add(
-                ModelPriceHistory(
-                    model_id=model.id,
-                    version=1,
-                    input_price_per_1m=spec["input_price"],
-                    output_price_per_1m=spec["output_price"],
-                    effective_from=now,
-                    effective_to=None,
-                    change_note="Tarifa inicial de lanzamiento",
-                    changed_by="system",
-                )
+        db.add(
+            ModelPriceHistory(
+                model_id=model.id,
+                version=1,
+                input_price_per_1m=spec["input_price"],
+                output_price_per_1m=spec["output_price"],
+                effective_from=now,
+                effective_to=None,
+                change_note="Tarifa inicial de lanzamiento",
+                changed_by="system",
             )
+        )
 
     db.commit()
