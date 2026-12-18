@@ -167,7 +167,7 @@ def _get_http_client() -> httpx.AsyncClient:
     global _SHARED_CLIENT
     if _SHARED_CLIENT is None or _SHARED_CLIENT.is_closed:
         _SHARED_CLIENT = httpx.AsyncClient(
-            timeout=httpx.Timeout(300.0, connect=15.0),
+            timeout=httpx.Timeout(120.0, connect=15.0),
             limits=httpx.Limits(max_connections=40, max_keepalive_connections=20, keepalive_expiry=60.0),
         )
     return _SHARED_CLIENT
@@ -300,7 +300,7 @@ async def stream_chat_completion(
         await _fetch_remote_images_if_needed(payload["messages"])
         sent_role = False
 
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=15.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
             async with client.stream("POST", f"{base}/api/chat", json=payload, headers=_node_headers(node)) as resp:
                 resp.raise_for_status()
                 async for line in resp.aiter_lines():
@@ -373,7 +373,7 @@ async def stream_chat_completion(
         proxy_body["stream"] = True
         proxy_body.setdefault("stream_options", {"include_usage": True})
         url = base if base.endswith("/chat/completions") else (f"{base}/chat/completions" if base.endswith("/v1") else f"{base}/v1/chat/completions")
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=15.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
             async with client.stream("POST", url, json=proxy_body, headers=_node_headers(node)) as resp:
                 resp.raise_for_status()
                 async for line in resp.aiter_lines():

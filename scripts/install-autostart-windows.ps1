@@ -47,7 +47,7 @@ Write-Host "OK: '$TaskName' registrada e iniciada en segundo plano (logs en $Log
 if ($AlsoOllama) {
     $OllamaExe = (Get-Command ollama -ErrorAction SilentlyContinue).Source
     if ($OllamaExe) {
-        Write-Host "Reiniciando Ollama con OLLAMA_MAX_LOADED_MODELS=2 (evita recarga entre chat y embeddings)..." -ForegroundColor DarkGray
+        Write-Host "Reiniciando Ollama optimizado para 16 GB VRAM (MAX_LOADED_MODELS=2, NUM_PARALLEL=1)..." -ForegroundColor DarkGray
         try { Stop-ScheduledTask -TaskName "ArianaOllamaServe" -ErrorAction SilentlyContinue } catch {}
         Get-Process -Name "ollama*" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
@@ -59,7 +59,8 @@ if ($AlsoOllama) {
 set OLLAMA_MODELS=$OllamaModelsDir
 set OLLAMA_HOST=http://0.0.0.0:11434
 set OLLAMA_MAX_LOADED_MODELS=2
-set OLLAMA_NUM_PARALLEL=2
+set OLLAMA_NUM_PARALLEL=1
+set OLLAMA_LOAD_TIMEOUT=2m
 set OLLAMA_FLASH_ATTENTION=1
 set OLLAMA_KV_CACHE_TYPE=q8_0
 set OLLAMA_KEEP_ALIVE=24h

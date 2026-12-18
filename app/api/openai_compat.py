@@ -159,7 +159,8 @@ async def chat_completions(
                     yield chunk
             except Exception as exc:
                 status_code = 502
-                err_msg = str(exc)[:500]
+                detail = str(exc).strip()
+                err_msg = (f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__)[:500]
                 err_payload = {
                     "error": {
                         "message": f"Error al comunicarse con el nodo de inferencia: {err_msg}",
@@ -247,6 +248,8 @@ async def chat_completions(
         raise _openai_error(502, f"Error del motor de inferencia ({msg})", "upstream_error", "inference_error")
     except Exception as exc:
         elapsed = int((time.perf_counter() - started) * 1000)
+        detail = str(exc).strip()
+        err_msg = (f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__)[:400]
         record_usage_and_charge(
             db,
             request_id=request_id,
@@ -261,10 +264,10 @@ async def chat_completions(
             ttft_ms=None,
             total_ms=elapsed,
             status_code=502,
-            error_message=str(exc)[:400],
+            error_message=err_msg,
             client_ip=client_ip,
         )
-        raise _openai_error(502, f"No se pudo conectar al nodo de inferencia: {exc}", "upstream_error", "node_unreachable")
+        raise _openai_error(502, f"No se pudo conectar al nodo de inferencia: {err_msg}", "upstream_error", "node_unreachable")
 
     log = record_usage_and_charge(
         db,
