@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Ariana LLM Platform — Consola</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v={{ version }}" />
 </head>
 <body>
   <div class="app-shell">
@@ -68,7 +68,10 @@
                 <h1 class="section-title">Resumen de Operación</h1>
                 <p class="section-sub">Consumo real, rendimiento y estado en vivo de la GPU.</p>
               </div>
-              <div style="display:flex; gap:10px; align-items:center;">
+              <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                <select id="homeKeyFilter" class="select select-compact" title="Filtrar resumen por token">
+                  <option value="">Todos los tokens (Global)</option>
+                </select>
                 <div class="range-pills" id="rangePills">
                   <button class="range-pill" data-days="1">24h</button>
                   <button class="range-pill active" data-days="7">7d</button>
@@ -103,7 +106,7 @@
               <div class="card">
                 <div class="kpi-label"><span>Balance créditos (Pre-pago)</span><span class="badge badge-cyan">Créditos</span></div>
                 <div class="kpi-value" id="kpiCreditBalance">$0.0000</div>
-                <div class="kpi-foot"><button class="btn btn-sm" style="margin-top:6px;" onclick="switchView('billing')">Ver estado de cuenta</button></div>
+                <div class="kpi-foot"><button class="btn btn-sm" style="margin-top:6px;" onclick="openBillingFromDashboard()">Ver estado de cuenta</button></div>
               </div>
               <div class="card">
                 <div class="kpi-label"><span>GPU & Nodos</span><span id="kpiNodesBadge" class="badge">0/0</span></div>
@@ -171,7 +174,14 @@
             <h1 class="section-title">API Keys (Un token por Demo / Cliente)</h1>
             <p class="section-sub">Controla quién consume qué modelo, aplica límites de gasto y audita cada demo por separado.</p>
           </div>
-          <button class="btn btn-primary" onclick="openCreateKeyModal()">+ Crear API Key</button>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <div class="range-pills" id="keyStatusPills">
+              <button class="range-pill active" data-status="active">Activas <span id="keyCountActive" class="pill-count">0</span></button>
+              <button class="range-pill" data-status="paused">Pausadas <span id="keyCountPaused" class="pill-count">0</span></button>
+              <button class="range-pill" data-status="all">Todas <span id="keyCountAll" class="pill-count">0</span></button>
+            </div>
+            <button class="btn btn-primary" onclick="openCreateKeyModal()">+ Crear API Key</button>
+          </div>
         </div>
 
         <div class="table-wrap">
@@ -206,26 +216,39 @@
           </div>
         </div>
 
-        <div class="card" style="margin-bottom:16px; display:flex; gap:12px; flex-wrap:wrap; align-items:end;">
-          <div class="field" style="min-width:220px;">
-            <label>Cliente / API Key</label>
-            <select id="billKeySelect" class="select"><option value="">Todos los clientes</option></select>
+        <div class="card" style="margin-bottom:16px; display:flex; gap:12px; flex-wrap:wrap; align-items:end; justify-content:space-between;">
+          <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:end;">
+            <div class="field" style="min-width:220px;">
+              <label>Cliente / API Key</label>
+              <select id="billKeySelect" class="select"><option value="">Todos los clientes</option></select>
+            </div>
+            <div class="field">
+              <label>Desde</label>
+              <input id="billStartDate" type="date" class="input" />
+            </div>
+            <div class="field">
+              <label>Hasta</label>
+              <input id="billEndDate" type="date" class="input" />
+            </div>
+            <button class="btn btn-primary" onclick="loadBilling()">Consultar</button>
           </div>
           <div class="field">
-            <label>Desde</label>
-            <input id="billStartDate" type="date" class="input" />
+            <label>Rango rápido</label>
+            <div class="range-pills" id="billRangePills">
+              <button class="range-pill" data-preset="today">Hoy</button>
+              <button class="range-pill" data-preset="7d">7d</button>
+              <button class="range-pill" data-preset="30d">30d</button>
+              <button class="range-pill active" data-preset="month">Mes actual</button>
+              <button class="range-pill" data-preset="all">Todo</button>
+            </div>
           </div>
-          <div class="field">
-            <label>Hasta</label>
-            <input id="billEndDate" type="date" class="input" />
-          </div>
-          <button class="btn btn-primary" onclick="loadBilling()">Consultar</button>
         </div>
 
         <div class="kpi-grid" style="grid-template-columns:repeat(4, minmax(0, 1fr));">
           <div class="card">
             <div class="kpi-label">Consumo del periodo</div>
             <div class="kpi-value" id="billPeriodCost">$0.0000</div>
+            <div class="kpi-foot mono" id="billRangeLabel">—</div>
           </div>
           <div class="card">
             <div class="kpi-label">Consumido acumulado</div>
@@ -289,6 +312,25 @@
           <button class="btn" onclick="loadLogs()">↻ Actualizar</button>
         </div>
 
+        <div class="card" style="margin-bottom:14px; display:flex; gap:12px; flex-wrap:wrap; align-items:end;">
+          <div class="field" style="min-width:210px;">
+            <label>API Key / Token</label>
+            <select id="logKeyFilter" class="select"><option value="">Todos los tokens</option></select>
+          </div>
+          <div class="field" style="min-width:170px;">
+            <label>Modelo</label>
+            <select id="logModelFilter" class="select"><option value="">Todos los modelos</option></select>
+          </div>
+          <div class="field" style="min-width:120px;">
+            <label>Por página</label>
+            <select id="logPageSize" class="select">
+              <option value="25" selected>25 filas</option>
+              <option value="50">50 filas</option>
+              <option value="100">100 filas</option>
+            </select>
+          </div>
+        </div>
+
         <div class="table-wrap">
           <table>
             <thead>
@@ -305,6 +347,17 @@
             </thead>
             <tbody id="logsTableBody"></tbody>
           </table>
+        </div>
+
+        <div id="logsPaginationBar" class="pagination-bar">
+          <span id="logsPageInfo" class="muted mono" style="font-size:12px;">Mostrando 0 de 0 registros</span>
+          <div class="pagination-controls">
+            <button id="logsFirstBtn" class="btn btn-sm" onclick="goLogsPage(1)">«</button>
+            <button id="logsPrevBtn" class="btn btn-sm" onclick="goLogsPage(state.logsPage - 1)">‹ Anterior</button>
+            <span id="logsPageBadge" class="badge mono">1 / 1</span>
+            <button id="logsNextBtn" class="btn btn-sm" onclick="goLogsPage(state.logsPage + 1)">Siguiente ›</button>
+            <button id="logsLastBtn" class="btn btn-sm" onclick="goLogsPage(state.logsTotalPages)">»</button>
+          </div>
         </div>
       </section>
 
@@ -437,6 +490,6 @@
   <script>
     window.ARIANA_PUBLIC_URL = {{ public_base_url | tojson }};
   </script>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v={{ version }}"></script>
 </body>
 </html>

@@ -443,3 +443,125 @@ def test_dashboard_nodes_custom_model_and_playground(admin_client: TestClient, m
     assert pg.status_code == 200
     assert pg.json()["response"]["choices"][0]["message"]["content"] == "Respuesta Playground"
     assert pg.json()["metrics"]["price_version"] == 1
+
+
+def test_permanent_delete_unused_key_and_reject_used_key(admin_client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    import app.api.openai_compat as compat_mod
+
+    monkeypatch.setattr(compat_mod, "run_chat_completion", _mock_chat(prompt_tokens=100, completion_tokens=50))
+
+    # 1. Unused key -> can_delete=True -> permanent delete succeeds
+    k_unused = admin_client.post(
+        "/api/admin/keys",
+        json={"name": "Token Erroneo", "owner_label": "Demo", "billing_mode": "postpaid"},
+    ).json()
+    keys = admin_client.get("/api/admin/keys").json()["keys"]
+    unused_item = next(x for x in keys if x["id"] == k_unused["id"])
+    assert unused_item["can_delete"] is True
+
+    del_res = admin_client.delete(f"/api/admin/keys/{k_unused['id']}?permanent=true")
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+
+    keys_after = admin_client.get("/api/admin/keys").json()["keys"]
+    assert all(x["id"] != k_unused["id"] for x in keys_after)
+
+    # 2. Key with usage -> can_delete=False -> 409 Conflict
+    k_used = admin_client.post(
+        "/api/admin/keys",
+        json={"name": "Token Con Uso", "owner_label": "Prod", "billing_mode": "postpaid"},
+    ).json()
+    r = admin_client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {k_used['api_key']}"},
+        json={"model": "ariana-pro", "messages": [{"role": "user", "content": "Hola"}]},
+    )
+    assert r.status_code == 200
+
+    keys_now = admin_client.get("/api/admin/keys").json()["keys"]
+    used_item = next(x for x in keys_now if x["id"] == k_used["id"])
+    assert used_item["can_delete"] is False
+
+    del_used = admin_client.delete(f"/api/admin/keys/{k_used['id']}?permanent=true")
+    assert del_used.status_code == 409
+
+    # 3. Key with initial prepaid credit -> can_delete=False -> 409 Conflict
+    k_pre = admin_client.post(
+        "/api/admin/keys",
+        json={"name": "Token Prepago", "owner_label": "Cli", "billing_mode": "prepaid", "initial_credit_usd": 5.0},
+    ).json()
+    del_pre = admin_client.delete(f"/api/admin/keys/{k_pre['id']}?permanent=true")
+    assert del_pre.status_code == 409
+
+
+def test_dashboard_filter_by_token_logs_pagination_and_billing_range(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    import app.api.openai_compat as compat_mod
+
+    k1 = admin_client.post("/api/admin/keys", json={"name": "Cliente A", "owner_label": "Org A"}).json()
+    k2 = admin_client.post("/api/admin/keys", json={"name": "Cliente B", "owner_label": "Org B"}).json()
+
+    monkeypatch.setattr(compat_mod, "run_chat_completion", _mock_chat(prompt_tokens=1000, completion_tokens=500))
+    for _ in range(4):
+        res = admin_client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {k1['api_key']}"},
+            json={"model": "ariana-pro", "messages": [{"role": "user", "content": "A"}]},
+        )
+        assert res.status_code == 200
+
+    monkeypatch.setattr(compat_mod, "run_chat_completion", _mock_chat(prompt_tokens=200, completion_tokens=100))
+    for _ in range(3):
+        res = admin_client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {k2['api_key']}"},
+            json={"model": "ariana-fast", "messages": [{"role": "user", "content": "B"}]},
+        )
+        assert res.status_code == 200
+
+    # Dashboard global vs per-token filter
+    dash_all = admin_client.get("/api/admin/dashboard?days=7").json()
+    assert dash_all["selected_key"] is None
+    assert dash_all["kpis"]["total_requests"] == 7
+    assert dash_all["kpis"]["total_tokens"] == 4 * 1500 + 3 * 300
+    assert len(dash_all["keys_options"]) >= 2
+
+    dash_k1 = admin_client.get(f"/api/admin/dashboard?days=7&api_key_id={k1['id']}").json()
+    assert dash_k1["selected_key"]["id"] == k1["id"]
+    assert dash_k1["kpis"]["total_requests"] == 4
+    assert dash_k1["kpis"]["total_tokens"] == 4 * 1500
+
+    assert admin_client.get("/api/admin/dashboard?days=7&api_key_id=999999").status_code == 404
+
+    # Logs pagination & filters
+    p1 = admin_client.get("/api/admin/logs?page=1&page_size=3").json()
+    assert len(p1["logs"]) == 3
+    assert p1["pagination"]["total"] == 7
+    assert p1["pagination"]["total_pages"] == 3
+    assert p1["pagination"]["has_prev"] is False
+    assert p1["pagination"]["has_next"] is True
+
+    p3 = admin_client.get("/api/admin/logs?page=3&page_size=3").json()
+    assert len(p3["logs"]) == 1
+    assert p3["pagination"]["has_prev"] is True
+    assert p3["pagination"]["has_next"] is False
+
+    p_k2 = admin_client.get(f"/api/admin/logs?page=1&page_size=25&api_key_id={k2['id']}&model_alias=ariana-fast").json()
+    assert p_k2["pagination"]["total"] == 3
+    assert all(row["api_key_id"] == k2["id"] for row in p_k2["logs"])
+
+    # Billing applied_range (all-time & explicit range with timezone offset)
+    stmt_all = admin_client.get("/api/admin/billing/statement?tz_offset_min=300").json()
+    assert stmt_all["applied_range"]["is_all_time"] is True
+    assert len(stmt_all["applied_range"]["start_date"]) == 10
+    assert len(stmt_all["applied_range"]["end_date"]) == 10
+
+    stmt_range = admin_client.get(
+        f"/api/admin/billing/statement?api_key_id={k1['id']}&start_date=2026-01-01&end_date=2026-12-31&tz_offset_min=300"
+    ).json()
+    assert stmt_range["applied_range"] == {
+        "start_date": "2026-01-01",
+        "end_date": "2026-12-31",
+        "is_all_time": False,
+    }

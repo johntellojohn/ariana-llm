@@ -261,18 +261,52 @@ def _serialize_model(m: ModelCatalog, installed_names: set[str] | None = None, r
     }
 
 
-def _parse_iso_date(raw: str | None, end_of_day: bool = False) -> datetime | None:
+def _parse_iso_date(
+    raw: str | None,
+    end_of_day: bool = False,
+    tz_offset_min: int | None = None,
+) -> datetime | None:
     if not raw:
         return None
     try:
         dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
         if len(raw) == 10 and end_of_day:
             dt = dt.replace(hour=23, minute=59, second=59, microsecond=999999)
+        if dt.tzinfo is None:
+            if tz_offset_min is not None:
+                local_tz = timezone(-timedelta(minutes=tz_offset_min))
+                dt = dt.replace(tzinfo=local_tz).astimezone(timezone.utc)
+            else:
+                dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
         return dt
     except Exception:
         raise HTTPException(status_code=400, detail=f"Fecha inválida: {raw}")
+
+
+def _to_local_date_str(dt: datetime, tz_offset_min: int | None = None) -> str:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    if tz_offset_min is not None:
+        local_tz = timezone(-timedelta(minutes=tz_offset_min))
+        dt = dt.astimezone(local_tz)
+    return dt.strftime("%Y-%m-%d")
+
+
+def _can_delete_key(db: Session, key_obj: ApiKey) -> tuple[bool, str | None]:
+    usage_count = int(db.scalar(select(func.count(UsageLog.id)).where(UsageLog.api_key_id == key_obj.id)) or 0)
+    if usage_count > 0:
+        return False, f"Tiene {usage_count} petición(es) registrada(s) en consumo/auditoría."
+    ledger_count = int(db.scalar(select(func.count(BillingLedger.id)).where(BillingLedger.api_key_id == key_obj.id)) or 0)
+    if ledger_count > 0:
+        return False, f"Tiene {ledger_count} movimiento(s) contable(s) registrados."
+    dataset_count = int(db.scalar(select(func.count(DatasetSample.id)).where(DatasetSample.api_key_id == key_obj.id)) or 0)
+    if dataset_count > 0:
+        return False, f"Tiene {dataset_count} muestra(s) capturada(s) para ML."
+    if to_decimal(key_obj.credit_balance_usd) != Decimal("0"):
+        return False, "Tiene saldo de crédito distinto de cero."
+    return True, None
 
 
 # ---------------------------------------------------------------------------
@@ -388,11 +422,23 @@ def change_password(
 @router.get("/api/admin/dashboard")
 async def get_dashboard(
     days: int = Query(default=7, ge=1, le=90),
+    api_key_id: int | None = Query(default=None),
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     now = utcnow()
     since = now - timedelta(days=days)
+
+    all_keys = db.scalars(select(ApiKey).order_by(ApiKey.is_active.desc(), ApiKey.created_at.desc())).all()
+    selected_key_obj: ApiKey | None = None
+    if api_key_id is not None:
+        selected_key_obj = next((k for k in all_keys if k.id == api_key_id), None)
+        if selected_key_obj is None:
+            raise HTTPException(status_code=404, detail="API Key no encontrada.")
+
+    usage_filters = [UsageLog.created_at >= since]
+    if selected_key_obj is not None:
+        usage_filters.append(UsageLog.api_key_id == selected_key_obj.id)
 
     agg = db.execute(
         select(
@@ -403,12 +449,12 @@ async def get_dashboard(
             func.coalesce(func.sum(UsageLog.cost_usd), 0),
             func.avg(UsageLog.ttft_ms),
             func.avg(UsageLog.tokens_per_sec),
-        ).where(UsageLog.created_at >= since)
+        ).where(*usage_filters)
     ).one()
 
     # Daily chart buckets
     recent_logs = db.scalars(
-        select(UsageLog).where(UsageLog.created_at >= since).order_by(UsageLog.created_at.asc())
+        select(UsageLog).where(*usage_filters).order_by(UsageLog.created_at.asc())
     ).all()
 
     buckets: dict[str, dict[str, Any]] = {}
@@ -433,17 +479,39 @@ async def get_dashboard(
         for b in buckets.values()
     ]
 
-    # Portfolio billing totals (postpaid amount due + prepaid balance)
-    all_keys = db.scalars(select(ApiKey)).all()
+    # Portfolio billing totals (global or scoped to selected API key)
+    target_keys = [selected_key_obj] if selected_key_obj is not None else all_keys
     total_due = Decimal("0")
     total_credit = Decimal("0")
-    active_keys = 0
-    for k in all_keys:
-        if k.is_active:
-            active_keys += 1
+    active_keys = sum(1 for k in all_keys if k.is_active)
+    for k in target_keys:
         stmt = get_key_billing_statement(db, k)
         total_due += to_decimal(stmt["lifetime"]["amount_due_usd"])
         total_credit += to_decimal(stmt["lifetime"]["credit_balance_usd"])
+
+    keys_options = [
+        {
+            "id": k.id,
+            "name": k.name,
+            "owner_label": k.owner_label,
+            "environment": k.environment,
+            "is_active": k.is_active,
+            "billing_mode": k.billing_mode,
+        }
+        for k in all_keys
+    ]
+    selected_key_data = (
+        {
+            "id": selected_key_obj.id,
+            "name": selected_key_obj.name,
+            "owner_label": selected_key_obj.owner_label,
+            "environment": selected_key_obj.environment,
+            "is_active": selected_key_obj.is_active,
+            "billing_mode": selected_key_obj.billing_mode,
+        }
+        if selected_key_obj is not None
+        else None
+    )
 
     # Live GPU + Ollama ps
     gpu_stats = read_gpu_stats()
@@ -482,6 +550,8 @@ async def get_dashboard(
 
     return {
         "days": days,
+        "selected_key": selected_key_data,
+        "keys_options": keys_options,
         "kpis": {
             "total_requests": int(agg[0] or 0),
             "prompt_tokens": int(agg[1] or 0),
@@ -812,9 +882,40 @@ def admin_model_price_history(
 @router.get("/api/admin/keys")
 def admin_list_keys(admin: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
     keys = db.scalars(select(ApiKey).order_by(ApiKey.created_at.desc())).all()
+    usage_counts = {
+        k_id: int(cnt)
+        for k_id, cnt in db.execute(
+            select(UsageLog.api_key_id, func.count(UsageLog.id)).group_by(UsageLog.api_key_id)
+        ).all()
+        if k_id is not None
+    }
+    ledger_counts = {
+        k_id: int(cnt)
+        for k_id, cnt in db.execute(
+            select(BillingLedger.api_key_id, func.count(BillingLedger.id)).group_by(BillingLedger.api_key_id)
+        ).all()
+        if k_id is not None
+    }
+    dataset_counts = {
+        k_id: int(cnt)
+        for k_id, cnt in db.execute(
+            select(DatasetSample.api_key_id, func.count(DatasetSample.id)).group_by(DatasetSample.api_key_id)
+        ).all()
+        if k_id is not None
+    }
+
     items = []
     for k in keys:
         stmt = get_key_billing_statement(db, k)
+        u_cnt = usage_counts.get(k.id, 0)
+        l_cnt = ledger_counts.get(k.id, 0)
+        d_cnt = dataset_counts.get(k.id, 0)
+        can_delete = (
+            u_cnt == 0
+            and l_cnt == 0
+            and d_cnt == 0
+            and to_decimal(k.credit_balance_usd) == Decimal("0")
+        )
         items.append(
             {
                 "id": k.id,
@@ -837,6 +938,9 @@ def admin_list_keys(admin: AdminUser = Depends(require_admin), db: Session = Dep
                 "total_consumed_usd": stmt["lifetime"]["total_consumed_usd"],
                 "total_payments_usd": stmt["lifetime"]["total_payments_usd"],
                 "amount_due_usd": stmt["lifetime"]["amount_due_usd"],
+                "ledger_count": l_cnt,
+                "dataset_count": d_cnt,
+                "can_delete": can_delete,
             }
         )
     return {"keys": items}
@@ -918,13 +1022,29 @@ def admin_update_key(
 
 
 @router.delete("/api/admin/keys/{key_id}")
-def admin_revoke_key(key_id: int, admin: AdminUser = Depends(require_admin), db: Session = Depends(get_db)):
+def admin_revoke_or_delete_key(
+    key_id: int,
+    permanent: bool = Query(default=False),
+    admin: AdminUser = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
     key_obj = db.get(ApiKey, key_id)
     if key_obj is None:
         raise HTTPException(status_code=404, detail="API Key no encontrada.")
+    if permanent:
+        can_del, reason = _can_delete_key(db, key_obj)
+        if not can_del:
+            raise HTTPException(
+                status_code=409,
+                detail=f"No se puede eliminar esta API Key: {reason} Usa 'Pausar' en su lugar.",
+            )
+        db.delete(key_obj)
+        db.commit()
+        return {"ok": True, "id": key_id, "deleted": True}
+
     key_obj.is_active = False
     db.commit()
-    return {"ok": True, "id": key_obj.id, "is_active": False}
+    return {"ok": True, "id": key_obj.id, "is_active": False, "deleted": False}
 
 
 # ---------------------------------------------------------------------------
@@ -936,11 +1056,33 @@ def admin_billing_statement(
     api_key_id: int | None = Query(default=None),
     start_date: str | None = Query(default=None),
     end_date: str | None = Query(default=None),
+    tz_offset_min: int | None = Query(default=None, ge=-840, le=840),
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    start_dt = _parse_iso_date(start_date, end_of_day=False)
-    end_dt = _parse_iso_date(end_date, end_of_day=True)
+    start_dt = _parse_iso_date(start_date, end_of_day=False, tz_offset_min=tz_offset_min)
+    end_dt = _parse_iso_date(end_date, end_of_day=True, tz_offset_min=tz_offset_min)
+
+    today_str = _to_local_date_str(utcnow(), tz_offset_min)
+    if start_date and end_date:
+        applied_range = {
+            "start_date": start_date[:10],
+            "end_date": end_date[:10],
+            "is_all_time": False,
+        }
+    else:
+        bounds_stmt = select(func.min(UsageLog.created_at), func.max(UsageLog.created_at))
+        if api_key_id is not None:
+            bounds_stmt = bounds_stmt.where(UsageLog.api_key_id == api_key_id)
+        min_dt, max_dt = db.execute(bounds_stmt).one()
+        eff_start = start_date[:10] if start_date else (_to_local_date_str(min_dt, tz_offset_min) if min_dt else today_str)
+        max_str = _to_local_date_str(max_dt, tz_offset_min) if max_dt else today_str
+        eff_end = end_date[:10] if end_date else max(max_str, today_str)
+        applied_range = {
+            "start_date": eff_start,
+            "end_date": eff_end,
+            "is_all_time": (start_date is None and end_date is None),
+        }
 
     if api_key_id is not None:
         key_obj = db.get(ApiKey, api_key_id)
@@ -965,7 +1107,7 @@ def admin_billing_statement(
             }
             for e in ledger
         ]
-        return {"scope": "key", "statement": statement}
+        return {"scope": "key", "applied_range": applied_range, "statement": statement}
 
     # Global overview across all keys
     keys = db.scalars(select(ApiKey).order_by(ApiKey.created_at.desc())).all()
@@ -1008,6 +1150,7 @@ def admin_billing_statement(
 
     return {
         "scope": "global",
+        "applied_range": applied_range,
         "summary": {
             "period_cost_usd": float(to_decimal(total_period_cost)),
             "lifetime_consumed_usd": float(to_decimal(total_consumed)),
@@ -1065,11 +1208,12 @@ def admin_export_billing_csv(
     api_key_id: int | None = Query(default=None),
     start_date: str | None = Query(default=None),
     end_date: str | None = Query(default=None),
+    tz_offset_min: int | None = Query(default=None, ge=-840, le=840),
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    start_dt = _parse_iso_date(start_date, end_of_day=False)
-    end_dt = _parse_iso_date(end_date, end_of_day=True)
+    start_dt = _parse_iso_date(start_date, end_of_day=False, tz_offset_min=tz_offset_min)
+    end_dt = _parse_iso_date(end_date, end_of_day=True, tz_offset_min=tz_offset_min)
 
     stmt = select(UsageLog).order_by(UsageLog.created_at.desc())
     if api_key_id is not None:
@@ -1136,19 +1280,34 @@ def admin_export_billing_csv(
 
 @router.get("/api/admin/logs")
 def admin_list_logs(
-    limit: int = Query(default=100, ge=1, le=500),
+    page: int = Query(default=1, ge=1),
+    page_size: int | None = Query(default=None, ge=1, le=500),
+    limit: int | None = Query(default=None, ge=1, le=500),
     api_key_id: int | None = Query(default=None),
     model_alias: str | None = Query(default=None),
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    stmt = select(UsageLog).order_by(desc(UsageLog.created_at))
-    if api_key_id is not None:
-        stmt = stmt.where(UsageLog.api_key_id == api_key_id)
-    if model_alias:
-        stmt = stmt.where(UsageLog.model_alias == model_alias.strip())
+    eff_page_size = page_size if page_size is not None else (limit if limit is not None else 25)
 
-    rows = db.scalars(stmt.limit(limit)).all()
+    filters = []
+    if api_key_id is not None:
+        filters.append(UsageLog.api_key_id == api_key_id)
+    if model_alias:
+        filters.append(UsageLog.model_alias == model_alias.strip())
+
+    total = int(db.scalar(select(func.count(UsageLog.id)).where(*filters)) or 0)
+    total_pages = max(1, (total + eff_page_size - 1) // eff_page_size)
+    eff_page = min(page, total_pages)
+
+    stmt = (
+        select(UsageLog)
+        .where(*filters)
+        .order_by(desc(UsageLog.created_at), desc(UsageLog.id))
+        .offset((eff_page - 1) * eff_page_size)
+        .limit(eff_page_size)
+    )
+    rows = db.scalars(stmt).all()
     key_map = {k.id: {"name": k.name, "owner": k.owner_label} for k in db.scalars(select(ApiKey)).all()}
 
     return {
@@ -1177,7 +1336,15 @@ def admin_list_logs(
                 "created_at": r.created_at.isoformat() if r.created_at else None,
             }
             for r in rows
-        ]
+        ],
+        "pagination": {
+            "page": eff_page,
+            "page_size": eff_page_size,
+            "total": total,
+            "total_pages": total_pages,
+            "has_prev": eff_page > 1,
+            "has_next": eff_page < total_pages,
+        },
     }
 
 

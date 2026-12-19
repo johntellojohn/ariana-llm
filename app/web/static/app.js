@@ -2,6 +2,17 @@
 
 const state = {
   days: 7,
+  homeKeyId: '',
+  keyStatusFilter: 'active',
+  billRangePreset: 'month',
+  billDatesInitialized: false,
+  pendingBillKeyId: undefined,
+  logsPage: 1,
+  logsPageSize: 25,
+  logsTotalPages: 1,
+  logsKeyId: '',
+  logsModelAlias: '',
+  keysDirty: false,
   models: [],
   keys: [],
   nodes: [],
@@ -42,6 +53,24 @@ function fmtDate(iso) {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return iso;
   return d.toLocaleString('es-EC', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+function toLocalIsoDate(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function fmtShortDate(isoYmd) {
+  if (!isoYmd) return '—';
+  const parts = String(isoYmd).slice(0, 10).split('-');
+  if (parts.length !== 3) return isoYmd;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+function getTzOffsetMin() {
+  return new Date().getTimezoneOffset();
 }
 
 function esc(s) {
@@ -119,6 +148,56 @@ document.querySelectorAll('#rangePills .range-pill').forEach(pill => {
   });
 });
 
+document.getElementById('homeKeyFilter')?.addEventListener('change', (e) => {
+  state.homeKeyId = e.target.value;
+  loadDashboard();
+});
+
+document.querySelectorAll('#keyStatusPills .range-pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    document.querySelectorAll('#keyStatusPills .range-pill').forEach(p => p.classList.remove('active'));
+    pill.classList.add('active');
+    state.keyStatusFilter = pill.dataset.status || 'active';
+    renderKeysTable();
+  });
+});
+
+document.querySelectorAll('#billRangePills .range-pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    setBillingRangePreset(pill.dataset.preset || 'month', true);
+  });
+});
+
+document.getElementById('billKeySelect')?.addEventListener('change', () => {
+  loadBilling({ allTime: state.billRangePreset === 'all' });
+});
+
+['billStartDate', 'billEndDate'].forEach(id => {
+  document.getElementById(id)?.addEventListener('change', () => {
+    state.billRangePreset = 'custom';
+    document.querySelectorAll('#billRangePills .range-pill').forEach(p => p.classList.remove('active'));
+    loadBilling();
+  });
+});
+
+document.getElementById('logKeyFilter')?.addEventListener('change', (e) => {
+  state.logsKeyId = e.target.value;
+  state.logsPage = 1;
+  loadLogs();
+});
+
+document.getElementById('logModelFilter')?.addEventListener('change', (e) => {
+  state.logsModelAlias = e.target.value;
+  state.logsPage = 1;
+  loadLogs();
+});
+
+document.getElementById('logPageSize')?.addEventListener('change', (e) => {
+  state.logsPageSize = Number(e.target.value || 25);
+  state.logsPage = 1;
+  loadLogs();
+});
+
 document.getElementById('logoutBtn').addEventListener('click', async () => {
   await api('/api/admin/auth/logout', { method: 'POST' });
   window.location.href = '/login';
@@ -127,7 +206,24 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
 // ---------------- Dashboard ----------------
 async function loadDashboard() {
   try {
-    const data = await api(`/api/admin/dashboard?days=${state.days}`);
+    const params = new URLSearchParams({ days: String(state.days) });
+    if (state.homeKeyId) params.set('api_key_id', state.homeKeyId);
+    const data = await api(`/api/admin/dashboard?${params.toString()}`);
+
+    const keyFilterEl = document.getElementById('homeKeyFilter');
+    if (keyFilterEl && Array.isArray(data.keys_options)) {
+      const currentVal = state.homeKeyId ? String(state.homeKeyId) : '';
+      const validIds = new Set(data.keys_options.map(k => String(k.id)));
+      if (currentVal && !validIds.has(currentVal)) {
+        state.homeKeyId = '';
+      }
+      keyFilterEl.innerHTML = '<option value="">Todos los tokens (Global)</option>' +
+        data.keys_options.map(k =>
+          `<option value="${k.id}">${esc(k.name)} — ${esc(k.owner_label)}${k.is_active ? '' : ' (Pausada)'}</option>`
+        ).join('');
+      keyFilterEl.value = state.homeKeyId ? String(state.homeKeyId) : '';
+    }
+
     const k = data.kpis;
     document.getElementById('kpiTotalTokens').textContent = fmtNum(k.total_tokens);
     document.getElementById('kpiTokensSub').textContent = `${fmtNum(k.prompt_tokens)} in / ${fmtNum(k.completion_tokens)} out`;
@@ -136,7 +232,13 @@ async function loadDashboard() {
     document.getElementById('kpiPeriodSpend').textContent = fmtUsd(k.period_spend_usd, 4);
     document.getElementById('kpiAmountDue').textContent = fmtUsd(k.total_amount_due_usd, 4);
     document.getElementById('kpiCreditBalance').textContent = fmtUsd(k.total_credit_balance_usd, 4);
-    document.getElementById('kpiKeysFoot').textContent = `${k.active_keys} activas / ${k.total_keys} totales`;
+    if (data.selected_key) {
+      const sk = data.selected_key;
+      const modeTxt = sk.billing_mode === 'prepaid' ? 'Pre-pago' : 'Post-pago';
+      document.getElementById('kpiKeysFoot').textContent = `${sk.name} · ${sk.is_active ? 'Activa' : 'Pausada'} · ${modeTxt}`;
+    } else {
+      document.getElementById('kpiKeysFoot').textContent = `${k.active_keys} activas / ${k.total_keys} totales`;
+    }
 
     const badge = document.getElementById('kpiNodesBadge');
     badge.textContent = `${k.nodes_online}/${k.nodes_total} online`;
@@ -192,6 +294,15 @@ async function loadDashboard() {
     }).join('');
   } catch (e) {
     toast(e.message);
+  }
+}
+
+function openBillingFromDashboard() {
+  if (state.homeKeyId) {
+    viewKeyBilling(state.homeKeyId);
+  } else {
+    state.pendingBillKeyId = '';
+    switchView('billing');
   }
 }
 
@@ -442,40 +553,73 @@ async function loadKeys() {
   try {
     const data = await api('/api/admin/keys');
     state.keys = data.keys || [];
-    const tbody = document.getElementById('keysTableBody');
-    if (!state.keys.length) {
-      tbody.innerHTML = '<tr><td colspan="8" class="muted">Todavía no has creado API Keys. Crea una para EVA o para cada demo.</td></tr>';
-      return;
-    }
-    tbody.innerHTML = state.keys.map(k => {
-      const modeBadge = k.billing_mode === 'prepaid'
-        ? '<span class="badge badge-cyan">Pre-pago</span>'
-        : '<span class="badge badge-amber">Post-pago</span>';
-      const balanceCell = k.billing_mode === 'prepaid'
-        ? `<div class="mono" style="color:#67e8f9;">Saldo: ${fmtUsd(k.credit_balance_usd, 4)}</div>`
-        : `<div class="mono" style="color:#fbbf24;">Debe: ${fmtUsd(k.amount_due_usd, 4)}</div>`;
-      return `
-        <tr>
-          <td>
-            <strong>${esc(k.name)}</strong>
-            <div class="muted" style="font-size:11.5px;">${esc(k.owner_label)} · <span class="badge">${esc(k.environment)}</span></div>
-          </td>
-          <td class="mono">${esc(k.key_prefix)}</td>
-          <td>${modeBadge}<div class="muted mono" style="font-size:11px; margin-top:3px;">${k.rpm_limit} RPM</div></td>
-          <td class="mono" style="font-size:11.5px;">${k.allowed_models.includes('*') ? 'Todos (*)' : esc(k.allowed_models.join(', '))}</td>
-          <td class="mono">${fmtUsd(k.total_consumed_usd, 4)}<div class="muted" style="font-size:11px;">${fmtNum(k.total_requests)} req · ${fmtNum(k.total_tokens)} tok</div></td>
-          <td>${balanceCell}</td>
-          <td>${k.is_active ? '<span class="badge badge-green">Activa</span>' : '<span class="badge badge-rose">Pausada</span>'}</td>
-          <td>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button class="btn btn-sm" onclick="viewKeyBilling(${k.id})">Cuenta</button>
-              <button class="btn btn-sm ${k.is_active ? 'btn-danger' : 'btn-accent'}" onclick="toggleKeyStatus(${k.id}, ${!k.is_active})">${k.is_active ? 'Pausar' : 'Activar'}</button>
-            </div>
-          </td>
-        </tr>
-      `;
-    }).join('');
+    state.keysDirty = false;
+    renderKeysTable();
   } catch (e) { toast(e.message); }
+}
+
+function renderKeysTable() {
+  const activeCount = state.keys.filter(k => k.is_active).length;
+  const pausedCount = state.keys.filter(k => !k.is_active).length;
+  const allCount = state.keys.length;
+
+  const elA = document.getElementById('keyCountActive');
+  const elP = document.getElementById('keyCountPaused');
+  const elT = document.getElementById('keyCountAll');
+  if (elA) elA.textContent = String(activeCount);
+  if (elP) elP.textContent = String(pausedCount);
+  if (elT) elT.textContent = String(allCount);
+
+  const tbody = document.getElementById('keysTableBody');
+  if (!state.keys.length) {
+    tbody.innerHTML = '<tr><td colspan="8" class="muted">Todavía no has creado API Keys. Crea una para EVA o para cada demo.</td></tr>';
+    return;
+  }
+
+  const filtered = state.keys.filter(k => {
+    if (state.keyStatusFilter === 'active') return k.is_active;
+    if (state.keyStatusFilter === 'paused') return !k.is_active;
+    return true;
+  });
+
+  if (!filtered.length) {
+    const label = state.keyStatusFilter === 'active' ? 'activas' : 'pausadas';
+    tbody.innerHTML = `<tr><td colspan="8" class="muted">No hay API Keys ${label} en este momento.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(k => {
+    const modeBadge = k.billing_mode === 'prepaid'
+      ? '<span class="badge badge-cyan">Pre-pago</span>'
+      : '<span class="badge badge-amber">Post-pago</span>';
+    const balanceCell = k.billing_mode === 'prepaid'
+      ? `<div class="mono" style="color:#67e8f9;">Saldo: ${fmtUsd(k.credit_balance_usd, 4)}</div>`
+      : `<div class="mono" style="color:#fbbf24;">Debe: ${fmtUsd(k.amount_due_usd, 4)}</div>`;
+    const deleteBtn = k.can_delete
+      ? `<button class="btn btn-sm btn-danger" onclick="confirmDeleteKey(${k.id})" title="Eliminar token sin consumo ni movimientos">Eliminar</button>`
+      : '';
+    return `
+      <tr>
+        <td>
+          <strong>${esc(k.name)}</strong>
+          <div class="muted" style="font-size:11.5px;">${esc(k.owner_label)} · <span class="badge">${esc(k.environment)}</span></div>
+        </td>
+        <td class="mono">${esc(k.key_prefix)}</td>
+        <td>${modeBadge}<div class="muted mono" style="font-size:11px; margin-top:3px;">${k.rpm_limit} RPM</div></td>
+        <td class="mono" style="font-size:11.5px;">${k.allowed_models.includes('*') ? 'Todos (*)' : esc(k.allowed_models.join(', '))}</td>
+        <td class="mono">${fmtUsd(k.total_consumed_usd, 4)}<div class="muted" style="font-size:11px;">${fmtNum(k.total_requests)} req · ${fmtNum(k.total_tokens)} tok</div></td>
+        <td>${balanceCell}</td>
+        <td>${k.is_active ? '<span class="badge badge-green">Activa</span>' : '<span class="badge badge-rose">Pausada</span>'}</td>
+        <td>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="viewKeyBilling(${k.id})">Cuenta</button>
+            <button class="btn btn-sm ${k.is_active ? 'btn-danger' : 'btn-accent'}" onclick="toggleKeyStatus(${k.id}, ${!k.is_active})">${k.is_active ? 'Pausar' : 'Activar'}</button>
+            ${deleteBtn}
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
 }
 
 async function openCreateKeyModal() {
@@ -544,7 +688,7 @@ async function submitCreateKey() {
 API_KEY=${esc(res.api_key)}</div>
       <div class="modal-footer">
         <button class="btn btn-accent" onclick="navigator.clipboard.writeText('${esc(res.api_key)}'); toast('Token copiado al portapapeles');">Copiar API Key</button>
-        <button class="btn btn-primary" onclick="closeModal(); loadKeys(); loadDashboard();">Listo</button>
+        <button class="btn btn-primary" onclick="state.keysDirty = true; closeModal(); loadKeys(); loadDashboard();">Listo</button>
       </div>
     `);
   } catch (e) { toast(e.message); }
@@ -553,40 +697,125 @@ API_KEY=${esc(res.api_key)}</div>
 async function toggleKeyStatus(id, active) {
   try {
     await api(`/api/admin/keys/${id}`, { method: 'PATCH', body: JSON.stringify({ is_active: active }) });
+    state.keysDirty = true;
     toast(active ? 'API Key activada' : 'API Key pausada');
     loadKeys();
   } catch (e) { toast(e.message); }
 }
 
+function confirmDeleteKey(id) {
+  const k = state.keys.find(x => x.id === id);
+  if (!k) return;
+  openModal(`
+    <div class="modal-header">
+      <h3>Eliminar API Key sin uso</h3>
+      <button class="btn btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <p class="muted" style="font-size:13px; margin-top:0; line-height:1.55;">
+      Vas a eliminar definitivamente el token <strong>${esc(k.name)}</strong> (${esc(k.owner_label)}) con prefijo <code class="mono">${esc(k.key_prefix)}</code>.<br/>
+      Este token no tiene consumo, pagos ni muestras registradas. Esta acción no se puede deshacer.
+    </p>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-danger" onclick="submitDeleteKey(${k.id})">Eliminar definitivamente</button>
+    </div>
+  `);
+}
+
+async function submitDeleteKey(id) {
+  try {
+    await api(`/api/admin/keys/${id}?permanent=true`, { method: 'DELETE' });
+    state.keysDirty = true;
+    if (String(state.homeKeyId) === String(id)) state.homeKeyId = '';
+    if (String(state.logsKeyId) === String(id)) state.logsKeyId = '';
+    closeModal();
+    toast('API Key eliminada definitivamente');
+    loadKeys();
+  } catch (e) { toast(e.message); }
+}
+
 function viewKeyBilling(keyId) {
+  state.pendingBillKeyId = String(keyId);
   switchView('billing');
-  setTimeout(() => {
-    document.getElementById('billKeySelect').value = String(keyId);
-    loadBilling();
-  }, 120);
 }
 
 // ---------------- Billing ----------------
-async function loadBilling() {
+function setBillingRangePreset(preset, triggerLoad = true) {
+  state.billRangePreset = preset;
+  document.querySelectorAll('#billRangePills .range-pill').forEach(p => {
+    p.classList.toggle('active', p.dataset.preset === preset);
+  });
+
+  const sdEl = document.getElementById('billStartDate');
+  const edEl = document.getElementById('billEndDate');
+  const now = new Date();
+  const today = toLocalIsoDate(now);
+
+  if (preset === 'today') {
+    sdEl.value = today;
+    edEl.value = today;
+  } else if (preset === '7d') {
+    sdEl.value = toLocalIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6));
+    edEl.value = today;
+  } else if (preset === '30d') {
+    sdEl.value = toLocalIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29));
+    edEl.value = today;
+  } else if (preset === 'month') {
+    sdEl.value = toLocalIsoDate(new Date(now.getFullYear(), now.getMonth(), 1));
+    edEl.value = today;
+  } else if (preset === 'all') {
+    sdEl.value = '';
+    edEl.value = '';
+  }
+
+  if (triggerLoad) {
+    loadBilling({ allTime: preset === 'all' });
+  }
+}
+
+async function loadBilling(opts = {}) {
   try {
-    if (!state.keys.length) {
+    if (!state.billDatesInitialized) {
+      state.billDatesInitialized = true;
+      setBillingRangePreset('month', false);
+    }
+
+    if (!state.keys.length || state.keysDirty) {
       const kd = await api('/api/admin/keys');
       state.keys = kd.keys || [];
+      state.keysDirty = false;
     }
     const sel = document.getElementById('billKeySelect');
-    const prevVal = sel.value;
+    const prevVal = state.pendingBillKeyId !== undefined ? state.pendingBillKeyId : sel.value;
+    state.pendingBillKeyId = undefined;
     sel.innerHTML = '<option value="">Todos los clientes (Global)</option>' +
-      state.keys.map(k => `<option value="${k.id}">${esc(k.name)} — ${esc(k.owner_label)}</option>`).join('');
+      state.keys.map(k => `<option value="${k.id}">${esc(k.name)} — ${esc(k.owner_label)}${k.is_active ? '' : ' (Pausada)'}</option>`).join('');
     sel.value = prevVal;
 
+    const sdEl = document.getElementById('billStartDate');
+    const edEl = document.getElementById('billEndDate');
+    const isAllTime = Boolean(opts.allTime);
+
     const params = new URLSearchParams();
+    params.set('tz_offset_min', String(getTzOffsetMin()));
     if (sel.value) params.set('api_key_id', sel.value);
-    const sd = document.getElementById('billStartDate').value;
-    const ed = document.getElementById('billEndDate').value;
-    if (sd) params.set('start_date', sd);
-    if (ed) params.set('end_date', ed);
+    if (!isAllTime) {
+      if (sdEl.value) params.set('start_date', sdEl.value);
+      if (edEl.value) params.set('end_date', edEl.value);
+    }
 
     const data = await api(`/api/admin/billing/statement?${params.toString()}`);
+
+    if (data.applied_range) {
+      if (isAllTime || !sdEl.value) sdEl.value = data.applied_range.start_date || '';
+      if (isAllTime || !edEl.value) edEl.value = data.applied_range.end_date || '';
+      const rangeLbl = document.getElementById('billRangeLabel');
+      if (rangeLbl) {
+        const suffix = data.applied_range.is_all_time ? ' (Histórico)' : '';
+        rangeLbl.textContent = `${fmtShortDate(data.applied_range.start_date)} → ${fmtShortDate(data.applied_range.end_date)}${suffix}`;
+      }
+    }
+
     const ledgerBox = document.getElementById('billLedgerContainer');
 
     let breakdown = [];
@@ -683,19 +912,56 @@ async function submitLedger() {
 
 function exportBillingCsv() {
   const params = new URLSearchParams();
+  params.set('tz_offset_min', String(getTzOffsetMin()));
   const k = document.getElementById('billKeySelect').value;
   const sd = document.getElementById('billStartDate').value;
   const ed = document.getElementById('billEndDate').value;
   if (k) params.set('api_key_id', k);
-  if (sd) params.set('start_date', sd);
-  if (ed) params.set('end_date', ed);
+  if (state.billRangePreset !== 'all') {
+    if (sd) params.set('start_date', sd);
+    if (ed) params.set('end_date', ed);
+  }
   window.location.href = `/api/admin/billing/export.csv?${params.toString()}`;
 }
 
 // ---------------- Logs ----------------
 async function loadLogs() {
   try {
-    const data = await api('/api/admin/logs?limit=100');
+    if (!state.keys.length || state.keysDirty) {
+      const kd = await api('/api/admin/keys');
+      state.keys = kd.keys || [];
+      state.keysDirty = false;
+    }
+    if (!state.models.length) {
+      const md = await api('/api/admin/models');
+      state.models = md.models || [];
+    }
+
+    const keySel = document.getElementById('logKeyFilter');
+    if (keySel) {
+      keySel.innerHTML = '<option value="">Todos los tokens</option>' +
+        state.keys.map(k => `<option value="${k.id}">${esc(k.name)} — ${esc(k.owner_label)}${k.is_active ? '' : ' (Pausada)'}</option>`).join('');
+      keySel.value = state.logsKeyId ? String(state.logsKeyId) : '';
+    }
+
+    const modelSel = document.getElementById('logModelFilter');
+    if (modelSel) {
+      modelSel.innerHTML = '<option value="">Todos los modelos</option>' +
+        state.models.map(m => `<option value="${esc(m.alias)}">${esc(m.alias)}</option>`).join('');
+      modelSel.value = state.logsModelAlias || '';
+    }
+
+    const sizeSel = document.getElementById('logPageSize');
+    if (sizeSel) sizeSel.value = String(state.logsPageSize);
+
+    const params = new URLSearchParams({
+      page: String(state.logsPage),
+      page_size: String(state.logsPageSize),
+    });
+    if (state.logsKeyId) params.set('api_key_id', state.logsKeyId);
+    if (state.logsModelAlias) params.set('model_alias', state.logsModelAlias);
+
+    const data = await api(`/api/admin/logs?${params.toString()}`);
     const tbody = document.getElementById('logsTableBody');
     tbody.innerHTML = (data.logs || []).length
       ? data.logs.map(l => `
@@ -709,8 +975,35 @@ async function loadLogs() {
             <td class="mono">${l.total_ms} ms ${l.tokens_per_sec ? `· ${l.tokens_per_sec} t/s` : ''}</td>
             <td><span class="badge ${l.status_code < 400 ? 'badge-green' : 'badge-rose'}">${l.status_code}</span></td>
           </tr>`).join('')
-      : '<tr><td colspan="8" class="muted">Sin peticiones registradas aún.</td></tr>';
+      : '<tr><td colspan="8" class="muted">Sin peticiones registradas para los filtros seleccionados.</td></tr>';
+
+    const p = data.pagination || { page: 1, page_size: state.logsPageSize, total: (data.logs || []).length, total_pages: 1, has_prev: false, has_next: false };
+    state.logsPage = p.page;
+    state.logsTotalPages = p.total_pages;
+
+    const from = p.total === 0 ? 0 : (p.page - 1) * p.page_size + 1;
+    const to = Math.min(p.total, p.page * p.page_size);
+    const infoEl = document.getElementById('logsPageInfo');
+    if (infoEl) infoEl.textContent = `Mostrando ${fmtNum(from)}–${fmtNum(to)} de ${fmtNum(p.total)} registros`;
+    const badgeEl = document.getElementById('logsPageBadge');
+    if (badgeEl) badgeEl.textContent = `Página ${p.page} / ${p.total_pages}`;
+
+    const firstBtn = document.getElementById('logsFirstBtn');
+    const prevBtn = document.getElementById('logsPrevBtn');
+    const nextBtn = document.getElementById('logsNextBtn');
+    const lastBtn = document.getElementById('logsLastBtn');
+    if (firstBtn) firstBtn.disabled = !p.has_prev;
+    if (prevBtn) prevBtn.disabled = !p.has_prev;
+    if (nextBtn) nextBtn.disabled = !p.has_next;
+    if (lastBtn) lastBtn.disabled = !p.has_next;
   } catch (e) { toast(e.message); }
+}
+
+function goLogsPage(target) {
+  const next = Math.max(1, Math.min(state.logsTotalPages, Number(target || 1)));
+  if (next === state.logsPage) return;
+  state.logsPage = next;
+  loadLogs();
 }
 
 // ---------------- Playground ----------------

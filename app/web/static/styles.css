@@ -300,6 +300,18 @@ body.login-body {
   cursor: pointer;
 }
 .range-pill.active { background: #262a38; color: #fff; }
+.pill-count {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-family: var(--mono);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+}
+.range-pill.active .pill-count { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.select-compact { width: auto; min-width: 210px; max-width: 280px; padding: 7px 10px; font-size: 12.5px; }
 
 /* Buttons */
 .btn {
@@ -324,6 +336,22 @@ body.login-body {
 .btn-danger { background: rgba(244, 63, 94, 0.14); color: #fda4af; border-color: rgba(244, 63, 94, 0.35); }
 .btn-danger:hover { background: rgba(244, 63, 94, 0.24); }
 .btn-sm { padding: 5px 10px; font-size: 12px; }
+.btn:disabled { opacity: 0.42; cursor: not-allowed; pointer-events: none; }
+
+/* Pagination */
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.pagination-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 /* KPI Grid */
 .kpi-grid {
@@ -436,6 +464,7 @@ tr:hover td { background: rgba(255, 255, 255, 0.015); }
   font-size: 13px;
   font-family: var(--font);
   outline: none;
+  color-scheme: dark;
 }
 .input:focus, .select:focus, .textarea:focus { border-color: var(--accent); }
 .textarea { min-height: 82px; resize: vertical; }
