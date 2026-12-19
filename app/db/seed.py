@@ -236,3 +236,7 @@ def run_seed(db: Session) -> None:
         )
 
     db.commit()
+
+    from app.api.oauth_portal_api import ensure_oauth_seed
+
+    ensure_oauth_seed(db)

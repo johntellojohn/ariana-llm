@@ -34,6 +34,10 @@ class Settings:
     admin_bootstrap_user: str
     admin_bootstrap_email: str
     admin_bootstrap_password: str
+    ariana_oauth_client_id: str
+    ariana_oauth_client_secret: str
+    ariana_sso_secret: str
+    ariana_oauth_allowed_redirects: str
 
 
 _SETTINGS_CACHE: Settings | None = None
@@ -82,6 +86,16 @@ def get_settings() -> Settings:
         admin_bootstrap_user=os.environ.get("ADMIN_BOOTSTRAP_USER", "admin").strip() or "admin",
         admin_bootstrap_email=os.environ.get("ADMIN_BOOTSTRAP_EMAIL", "admin@ariana.local").strip() or "admin@ariana.local",
         admin_bootstrap_password=os.environ.get("ADMIN_BOOTSTRAP_PASSWORD", "cambiar_clave_inicial_segura").strip() or "cambiar_clave_inicial_segura",
+        ariana_oauth_client_id=os.environ.get("ARIANA_OAUTH_CLIENT_ID", "eva_crm").strip() or "eva_crm",
+        ariana_oauth_client_secret=os.environ.get("ARIANA_OAUTH_CLIENT_SECRET", "ariana_eva_oauth_change_me_2026").strip() or "ariana_eva_oauth_change_me_2026",
+        ariana_sso_secret=os.environ.get("ARIANA_SSO_SECRET", "ariana_eva_sso_change_me_2026").strip() or "ariana_eva_sso_change_me_2026",
+        ariana_oauth_allowed_redirects=os.environ.get(
+            "ARIANA_OAUTH_ALLOWED_REDIRECTS",
+            "https://*.sigcrm.pro/integraciones-cuentas/callback/*,"
+            "http://localhost*/integraciones-cuentas/callback/*,"
+            "http://127.0.0.1*/integraciones-cuentas/callback/*,"
+            "http://*.test/integraciones-cuentas/callback/*",
+        ).strip(),
     )
     return _SETTINGS_CACHE
 

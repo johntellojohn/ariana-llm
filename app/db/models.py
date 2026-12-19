@@ -124,6 +124,14 @@ class ApiKey(Base):
     capture_dataset_opt_in: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    organization_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    created_by_user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by_email: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    created_by_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    origin_type: Mapped[str] = mapped_column(String(32), default="manual", nullable=False)
+    origin_domain: Mapped[str] = mapped_column(String(180), default="", nullable=False, index=True)
+    oauth_client_id: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    replaced_by_key_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -185,4 +193,85 @@ class DatasetSample(Base):
     tools_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     assistant_response_json: Mapped[str] = mapped_column(Text, nullable=False)
     quality_rating: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)  # pending | approved | rejected
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class PlatformSetting(Base):
+    __tablename__ = "platform_settings"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    slug: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(140), nullable=False)
+    account_type: Mapped[str] = mapped_column(String(24), default="eva_tenant", nullable=False)  # eva_tenant | independent
+    tenant_domain: Mapped[str] = mapped_column(String(180), default="", nullable=False, index=True)
+    billing_mode: Mapped[str] = mapped_column(String(20), default="postpaid", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class PortalUser(Base):
+    __tablename__ = "portal_users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(160), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(140), nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    auth_provider: Mapped[str] = mapped_column(String(24), default="ariana_sso", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OrganizationMember(Base):
+    __tablename__ = "organization_members"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("portal_users.id", ondelete="CASCADE"), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(24), default="owner", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    __table_args__ = (Index("ix_org_member_unique", "organization_id", "user_id", unique=True),)
+
+
+class OAuthClient(Base):
+    __tablename__ = "oauth_clients"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    client_id: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    client_secret_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(140), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    allowed_redirect_patterns: Mapped[str] = mapped_column(Text, nullable=False)
+    is_first_party: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class OAuthAuthCode(Base):
+    __tablename__ = "oauth_auth_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    client_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    organization_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    redirect_uri: Mapped[str] = mapped_column(Text, nullable=False)
+    origin_domain: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    origin_label: Mapped[str] = mapped_column(String(140), default="", nullable=False)
+    action_mode: Mapped[str] = mapped_column(String(16), default="create", nullable=False)
+    existing_key_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    scopes_json: Mapped[str] = mapped_column(Text, default='["chat","vision","embeddings"]', nullable=False)
+    code_challenge: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

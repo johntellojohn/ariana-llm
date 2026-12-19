@@ -60,11 +60,36 @@ def get_session_factory() -> sessionmaker[Session]:
     return _SessionLocal
 
 
+def _ensure_api_keys_identity_columns(engine: Engine) -> None:
+    """Safely migrate existing SQLite api_keys tables to include OAuth/Org columns."""
+    from sqlalchemy import text
+
+    with engine.begin() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(api_keys)")).fetchall()}
+        if not cols:
+            return
+        additions = [
+            ("organization_id", "INTEGER"),
+            ("created_by_user_id", "INTEGER"),
+            ("created_by_email", "TEXT NOT NULL DEFAULT ''"),
+            ("created_by_name", "TEXT NOT NULL DEFAULT ''"),
+            ("origin_type", "TEXT NOT NULL DEFAULT 'manual'"),
+            ("origin_domain", "TEXT NOT NULL DEFAULT ''"),
+            ("oauth_client_id", "TEXT NOT NULL DEFAULT ''"),
+            ("replaced_by_key_id", "INTEGER"),
+        ]
+        for col_name, col_def in additions:
+            if col_name not in cols:
+                conn.execute(text(f"ALTER TABLE api_keys ADD COLUMN {col_name} {col_def}"))
+
+
 def init_db(database_url: str | None = None) -> None:
     from app.db import models  # noqa: F401
 
     engine = init_engine(database_url)
     Base.metadata.create_all(bind=engine)
+    if str(engine.url).startswith("sqlite"):
+        _ensure_api_keys_identity_columns(engine)
 
 
 def get_db() -> Generator[Session, None, None]:

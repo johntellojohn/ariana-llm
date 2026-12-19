@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 from app import __version__
 from app.api.admin_api import router as admin_router
 from app.api.health import router as health_router
+from app.api.oauth_portal_api import router as oauth_portal_router
 from app.api.openai_compat import router as openai_router
 from app.auth.admin_auth import get_optional_admin
 from app.config import get_settings
@@ -48,6 +49,7 @@ app.mount("/static", StaticFiles(directory=str(WEB_DIR / "static")), name="stati
 app.include_router(health_router)
 app.include_router(openai_router)
 app.include_router(admin_router)
+app.include_router(oauth_portal_router)
 
 
 @app.get("/", include_in_schema=False)
