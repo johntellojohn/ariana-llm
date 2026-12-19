@@ -11,11 +11,13 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+import csv
+import io
 
 from app.auth.admin_auth import require_admin
 from app.auth.portal_auth import (
@@ -215,6 +217,10 @@ class PortalRegisterBody(BaseModel):
 
 class SwitchOrgBody(BaseModel):
     organization_id: int
+
+
+class PortalPasswordBody(BaseModel):
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 
 class OAuthTokenBody(BaseModel):
@@ -567,6 +573,11 @@ def portal_page(request: Request, db: Session = Depends(get_db)):
 def portal_api_login(request: Request, body: PortalLoginBody, db: Session = Depends(get_db)):
     clean_email = body.email.strip().lower()
     user = db.scalar(select(PortalUser).where(PortalUser.email == clean_email, PortalUser.is_active.is_(True)))
+    if user and not user.password_hash:
+        raise HTTPException(
+            status_code=401,
+            detail="Esta cuenta se conectó desde EVA (SSO) y aún no tiene contraseña directa. Entra desde EVA → Integraciones y define una contraseña opcional dentro del Portal.",
+        )
     if not user or not user.password_hash or not verify_password(body.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos.")
     orgs = list_user_orgs(db, user.id)
@@ -577,6 +588,18 @@ def portal_api_login(request: Request, body: PortalLoginBody, db: Session = Depe
     resp = JSONResponse({"ok": True, "user": {"id": user.id, "email": user.email, "name": user.name}, "org": orgs[0]})
     set_portal_session_cookie(resp, user_id=user.id, org_id=orgs[0]["id"], secure=_is_secure_request(request))
     return resp
+
+
+@router.post("/portal/api/password")
+def portal_set_password(body: PortalPasswordBody, ctx: dict = Depends(require_portal_api), db: Session = Depends(get_db)):
+    user = db.get(PortalUser, int(ctx["user"]["id"]))
+    if not user:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado.")
+    user.password_hash = hash_password(body.new_password)
+    if user.auth_provider == "ariana_sso":
+        user.auth_provider = "both"
+    db.commit()
+    return {"ok": True, "message": "Contraseña de acceso directo actualizada correctamente."}
 
 
 @router.post("/portal/api/register")
@@ -660,42 +683,151 @@ def portal_api_me(ctx: dict = Depends(require_portal_api)):
     return {"ok": True, "user": ctx["user"], "org": ctx["org"], "orgs": ctx["orgs"]}
 
 
+def _parse_date_range(date_from: str | None, date_to: str | None, days: int = 30) -> tuple[datetime, datetime, str, str]:
+    now = _utcnow()
+    start_dt: datetime | None = None
+    end_dt: datetime | None = None
+    if date_from:
+        try:
+            start_dt = datetime.strptime(date_from.strip()[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            start_dt = None
+    if date_to:
+        try:
+            end_dt = (
+                datetime.strptime(date_to.strip()[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                + timedelta(days=1)
+                - timedelta(microseconds=1)
+            )
+        except ValueError:
+            end_dt = None
+    if start_dt is None:
+        start_dt = (now - timedelta(days=max(1, days) - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    if end_dt is None:
+        end_dt = now
+    if end_dt < start_dt:
+        start_dt, end_dt = end_dt.replace(hour=0, minute=0, second=0, microsecond=0), start_dt.replace(
+            hour=23, minute=59, second=59, microsecond=999999
+        )
+    return start_dt, end_dt, start_dt.strftime("%Y-%m-%d"), end_dt.strftime("%Y-%m-%d")
+
+
+def _resolve_org_key_ids(db: Session, org_id: int, key_id: int | None = None) -> tuple[list[ApiKey], list[int]]:
+    keys = db.scalars(select(ApiKey).where(ApiKey.organization_id == org_id).order_by(ApiKey.id.desc())).all()
+    if key_id is not None and key_id > 0:
+        filtered = [k.id for k in keys if k.id == int(key_id)]
+        return keys, filtered
+    return keys, [k.id for k in keys]
+
+
 @router.get("/portal/api/dashboard")
-def portal_api_dashboard(days: int = 30, ctx: dict = Depends(require_portal_api), db: Session = Depends(get_db)):
+def portal_api_dashboard(
+    days: int = 30,
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
+    model: str | None = Query(default=None),
+    key_id: int | None = Query(default=None),
+    ctx: dict = Depends(require_portal_api),
+    db: Session = Depends(get_db),
+):
     org_id = int(ctx["org"]["id"])
-    since = _utcnow() - timedelta(days=max(1, days))
-    keys = db.scalars(select(ApiKey).where(ApiKey.organization_id == org_id)).all()
-    key_ids = [k.id for k in keys]
-    if not key_ids:
+    start_dt, end_dt, from_ymd, to_ymd = _parse_date_range(date_from, date_to, days=days)
+    all_keys, target_key_ids = _resolve_org_key_ids(db, org_id, key_id)
+    all_org_key_ids = [k.id for k in all_keys]
+    clean_model = (model or "").strip()
+
+    available_models: list[str] = []
+    if all_org_key_ids:
+        used_models = db.scalars(
+            select(UsageLog.model_alias)
+            .where(UsageLog.api_key_id.in_(all_org_key_ids))
+            .distinct()
+            .order_by(UsageLog.model_alias.asc())
+        ).all()
+        available_models = [str(m) for m in used_models if m]
+
+    if not target_key_ids:
         return {
             "ok": True,
             "org": ctx["org"],
+            "period": {"date_from": from_ymd, "date_to": to_ymd, "model": clean_model or "all", "key_id": key_id},
+            "available_models": available_models,
+            "by_model": [],
             "dashboard": {
                 "days": days,
-                "keys_total": 0,
-                "keys_active": 0,
+                "keys_total": len(all_keys),
+                "keys_active": sum(1 for k in all_keys if k.is_active),
                 "requests": 0,
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
                 "total_tokens": 0,
                 "total_cost_usd": 0.0,
             },
         }
+
+    conds = [
+        UsageLog.api_key_id.in_(target_key_ids),
+        UsageLog.created_at >= start_dt,
+        UsageLog.created_at <= end_dt,
+    ]
+    if clean_model and clean_model.lower() != "all":
+        conds.append(UsageLog.model_alias == clean_model)
+
     agg = db.execute(
         select(
             func.count(UsageLog.id),
+            func.coalesce(func.sum(UsageLog.prompt_tokens), 0),
+            func.coalesce(func.sum(UsageLog.completion_tokens), 0),
             func.coalesce(func.sum(UsageLog.total_tokens), 0),
             func.coalesce(func.sum(UsageLog.cost_usd), 0),
-        ).where(UsageLog.api_key_id.in_(key_ids), UsageLog.created_at >= since)
+        ).where(*conds)
     ).one()
+
+    total_cost = float(agg[4] or 0.0)
+    by_model_rows = db.execute(
+        select(
+            UsageLog.model_alias,
+            func.count(UsageLog.id),
+            func.coalesce(func.sum(UsageLog.prompt_tokens), 0),
+            func.coalesce(func.sum(UsageLog.completion_tokens), 0),
+            func.coalesce(func.sum(UsageLog.total_tokens), 0),
+            func.coalesce(func.sum(UsageLog.cost_usd), 0),
+        )
+        .where(*conds)
+        .group_by(UsageLog.model_alias)
+        .order_by(func.sum(UsageLog.cost_usd).desc(), func.count(UsageLog.id).desc())
+    ).all()
+
+    by_model = []
+    for row in by_model_rows:
+        m_cost = float(row[5] or 0.0)
+        by_model.append(
+            {
+                "model_alias": row[0] or "-",
+                "requests": int(row[1] or 0),
+                "prompt_tokens": int(row[2] or 0),
+                "completion_tokens": int(row[3] or 0),
+                "total_tokens": int(row[4] or 0),
+                "cost_usd": round(m_cost, 6),
+                "share_pct": round((m_cost / total_cost) * 100.0, 1) if total_cost > 0 else 0.0,
+            }
+        )
+
     return {
         "ok": True,
         "org": ctx["org"],
+        "period": {"date_from": from_ymd, "date_to": to_ymd, "model": clean_model or "all", "key_id": key_id},
+        "available_models": available_models,
+        "by_model": by_model,
         "dashboard": {
             "days": days,
-            "keys_total": len(keys),
-            "keys_active": sum(1 for k in keys if k.is_active),
+            "keys_total": len(all_keys),
+            "keys_active": sum(1 for k in all_keys if k.is_active),
             "requests": int(agg[0] or 0),
-            "total_tokens": int(agg[1] or 0),
-            "total_cost_usd": round(float(agg[2] or 0), 6),
+            "prompt_tokens": int(agg[1] or 0),
+            "completion_tokens": int(agg[2] or 0),
+            "total_tokens": int(agg[3] or 0),
+            "total_cost_usd": round(total_cost, 6),
         },
     }
 
@@ -756,14 +888,37 @@ def portal_api_toggle_key(key_id: int, ctx: dict = Depends(require_portal_api), 
 
 
 @router.get("/portal/api/logs")
-def portal_api_logs(limit: int = 60, ctx: dict = Depends(require_portal_api), db: Session = Depends(get_db)):
+def portal_api_logs(
+    limit: int = 100,
+    days: int = 30,
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
+    model: str | None = Query(default=None),
+    key_id: int | None = Query(default=None),
+    ctx: dict = Depends(require_portal_api),
+    db: Session = Depends(get_db),
+):
     org_id = int(ctx["org"]["id"])
+    start_dt, end_dt, _f, _t = _parse_date_range(date_from, date_to, days=days)
+    _all_keys, target_key_ids = _resolve_org_key_ids(db, org_id, key_id)
+    if not target_key_ids:
+        return {"ok": True, "items": []}
+
+    conds = [
+        UsageLog.api_key_id.in_(target_key_ids),
+        UsageLog.created_at >= start_dt,
+        UsageLog.created_at <= end_dt,
+    ]
+    clean_model = (model or "").strip()
+    if clean_model and clean_model.lower() != "all":
+        conds.append(UsageLog.model_alias == clean_model)
+
     rows = db.execute(
         select(UsageLog, ApiKey.name, ApiKey.origin_domain)
         .join(ApiKey, ApiKey.id == UsageLog.api_key_id)
-        .where(ApiKey.organization_id == org_id)
+        .where(*conds)
         .order_by(UsageLog.id.desc())
-        .limit(max(1, min(limit, 300)))
+        .limit(max(1, min(limit, 500)))
     ).all()
     items = []
     for log, key_name, origin_domain in rows:
@@ -784,6 +939,62 @@ def portal_api_logs(limit: int = 60, ctx: dict = Depends(require_portal_api), db
             }
         )
     return {"ok": True, "items": items}
+
+
+@router.get("/portal/api/export.csv")
+def portal_export_csv(
+    days: int = 30,
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
+    model: str | None = Query(default=None),
+    key_id: int | None = Query(default=None),
+    ctx: dict = Depends(require_portal_api),
+    db: Session = Depends(get_db),
+):
+    org_id = int(ctx["org"]["id"])
+    start_dt, end_dt, from_ymd, to_ymd = _parse_date_range(date_from, date_to, days=days)
+    _all_keys, target_key_ids = _resolve_org_key_ids(db, org_id, key_id)
+    rows = []
+    if target_key_ids:
+        conds = [
+            UsageLog.api_key_id.in_(target_key_ids),
+            UsageLog.created_at >= start_dt,
+            UsageLog.created_at <= end_dt,
+        ]
+        clean_model = (model or "").strip()
+        if clean_model and clean_model.lower() != "all":
+            conds.append(UsageLog.model_alias == clean_model)
+        rows = db.execute(
+            select(UsageLog, ApiKey.name, ApiKey.origin_domain)
+            .join(ApiKey, ApiKey.id == UsageLog.api_key_id)
+            .where(*conds)
+            .order_by(UsageLog.id.desc())
+            .limit(5000)
+        ).all()
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["fecha_utc", "conexion", "origen", "modelo", "prompt_tokens", "completion_tokens", "total_tokens", "costo_usd", "latencia_ms", "http"])
+    for log, key_name, origin_domain in rows:
+        writer.writerow([
+            log.created_at.isoformat() if log.created_at else "",
+            key_name,
+            origin_domain,
+            log.model_alias,
+            log.prompt_tokens,
+            log.completion_tokens,
+            log.total_tokens,
+            f"{float(log.cost_usd or 0):.6f}",
+            log.total_ms,
+            log.status_code,
+        ])
+    buf.seek(0)
+    filename = f"ariana_llm_consumo_{from_ymd}_{to_ymd}.csv"
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 # ───────────────────────────────────────────────────────────────────────────

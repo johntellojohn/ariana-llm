@@ -200,3 +200,81 @@ def test_llm_public_registration_switch_and_redirect_whitelist(tmp_path, monkeyp
         json={"email": "ext@acme.com", "name": "Acme", "org_name": "Acme Corp", "password": "password123"},
     )
     assert r_ok.status_code == 201
+
+
+def test_llm_portal_filters_csv_and_direct_password(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    from app.db.models import UsageLog
+
+    client = _setup_app(tmp_path, monkeypatch)
+    settings = get_settings()
+    redirect_uri = "https://demo.sigcrm.pro/integraciones-cuentas/callback/ariana-llm"
+    verifier, challenge = _make_pkce()
+    sso = sign_ariana_sso_token(
+        {"email": "ana@demo.com", "name": "Ana", "tenant_domain": "demo.sigcrm.pro", "org_name": "Demo Co"},
+        settings.ariana_sso_secret,
+    )
+    assert client.get(
+        "/oauth/authorize",
+        params={"client_id": "eva_crm", "redirect_uri": redirect_uri, "state": "s1", "code_challenge": challenge, "origin_domain": "demo.sigcrm.pro", "sso_hint": sso},
+    ).status_code == 200
+
+    # Login without password gives friendly SSO hint
+    r_no_pw = client.post("/portal/api/login", json={"email": "ana@demo.com", "password": "any"})
+    assert r_no_pw.status_code == 401
+    assert "SSO" in r_no_pw.json()["detail"]
+
+    # Render /portal HTML cleanly
+    r_html = client.get("/portal")
+    assert r_html.status_code == 200
+    assert "Consumo por Modelo" in r_html.text
+
+    # Set optional direct password & verify login works
+    assert client.post("/portal/api/password", json={"new_password": "MiClaveSegura123"}).status_code == 200
+    c2 = TestClient(app)
+    assert c2.post("/portal/api/login", json={"email": "ana@demo.com", "password": "MiClaveSegura123"}).status_code == 200
+
+    # Create key and insert 2 usage logs on different models
+    r_app = client.post(
+        "/oauth/authorize/approve",
+        data={"client_id": "eva_crm", "redirect_uri": redirect_uri, "state": "s1", "code_challenge": challenge, "origin_domain": "demo.sigcrm.pro", "decision": "approve", "action_mode": "create"},
+        follow_redirects=False,
+    )
+    code = parse_qs(urlparse(r_app.headers["location"]).query)["code"][0]
+    key_id = client.post(
+        "/oauth/token",
+        json={"client_id": "eva_crm", "client_secret": "eva_secret_test", "code": code, "redirect_uri": redirect_uri, "code_verifier": verifier},
+    ).json()["key_id"]
+
+    db = get_session_factory()()
+    try:
+        db.add_all([
+            UsageLog(request_id="r1", api_key_id=key_id, model_alias="ariana-pro", backend_model="qwen3:14b", prompt_tokens=100, completion_tokens=50, total_tokens=150, cost_usd=Decimal("0.0020"), total_ms=500, status_code=200, created_at=datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)),
+            UsageLog(request_id="r2", api_key_id=key_id, model_alias="ariana-ocr-es", backend_model="qwen3-vl:8b-instruct", prompt_tokens=1000, completion_tokens=200, total_tokens=1200, cost_usd=Decimal("0.0050"), total_ms=1200, status_code=200, created_at=datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)),
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    # Filter all models across December
+    d_all = client.get("/portal/api/dashboard", params={"date_from": "2026-12-01", "date_to": "2026-12-31"}).json()
+    assert d_all["dashboard"]["requests"] == 2
+    assert d_all["dashboard"]["total_tokens"] == 1350
+    assert len(d_all["by_model"]) == 2
+
+    # Filter single model
+    d_one = client.get("/portal/api/dashboard", params={"date_from": "2026-12-01", "date_to": "2026-12-31", "model": "ariana-ocr-es"}).json()
+    assert d_one["dashboard"]["requests"] == 1
+    assert d_one["dashboard"]["total_tokens"] == 1200
+
+    # Filter narrower date range (only Dec 10)
+    d_date = client.get("/portal/api/dashboard", params={"date_from": "2026-12-09", "date_to": "2026-12-11"}).json()
+    assert d_date["dashboard"]["requests"] == 1
+    assert d_date["by_model"][0]["model_alias"] == "ariana-pro"
+
+    # CSV export
+    r_csv = client.get("/portal/api/export.csv", params={"date_from": "2026-12-01", "date_to": "2026-12-31", "model": "ariana-ocr-es"})
+    assert r_csv.status_code == 200
+    assert "ariana-ocr-es" in r_csv.text
+    assert "ariana-pro" not in r_csv.text
