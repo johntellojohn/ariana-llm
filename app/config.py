@@ -91,6 +91,7 @@ def get_settings() -> Settings:
         ariana_sso_secret=os.environ.get("ARIANA_SSO_SECRET", "ariana_eva_sso_change_me_2026").strip() or "ariana_eva_sso_change_me_2026",
         ariana_oauth_allowed_redirects=os.environ.get(
             "ARIANA_OAUTH_ALLOWED_REDIRECTS",
+            "https://sigcrm.pro/integraciones-cuentas/callback/*,"
             "https://*.sigcrm.pro/integraciones-cuentas/callback/*,"
             "http://localhost*/integraciones-cuentas/callback/*,"
             "http://127.0.0.1*/integraciones-cuentas/callback/*,"
