@@ -178,7 +178,7 @@ def _get_http_client() -> httpx.AsyncClient:
     global _SHARED_CLIENT
     if _SHARED_CLIENT is None or _SHARED_CLIENT.is_closed:
         _SHARED_CLIENT = httpx.AsyncClient(
-            timeout=httpx.Timeout(120.0, connect=15.0),
+            timeout=httpx.Timeout(300.0, connect=15.0, write=30.0, pool=15.0),
             limits=httpx.Limits(max_connections=40, max_keepalive_connections=20, keepalive_expiry=60.0),
         )
     return _SHARED_CLIENT

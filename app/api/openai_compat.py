@@ -157,6 +157,18 @@ async def chat_completions(
             try:
                 async for chunk in stream_chat_completion(node, model, body, request_id, metrics):
                     yield chunk
+            except httpx.TimeoutException as exc:
+                status_code = 504
+                err_msg = f"{type(exc).__name__}: timeout esperando respuesta del motor de inferencia"
+                err_payload = {
+                    "error": {
+                        "message": "El modelo tardó más de lo permitido generando la respuesta (timeout). Para documentos largos reduce max_tokens o divide el texto.",
+                        "type": "upstream_timeout",
+                        "code": "upstream_timeout",
+                    }
+                }
+                yield f"data: {json.dumps(err_payload, ensure_ascii=False)}\n\n"
+                yield "data: [DONE]\n\n"
             except Exception as exc:
                 status_code = 502
                 detail = str(exc).strip()
@@ -246,6 +258,32 @@ async def chat_completions(
             client_ip=client_ip,
         )
         raise _openai_error(502, f"Error del motor de inferencia ({msg})", "upstream_error", "inference_error")
+    except httpx.TimeoutException as exc:
+        elapsed = int((time.perf_counter() - started) * 1000)
+        err_msg = f"{type(exc).__name__}: timeout tras {elapsed}ms esperando inferencia"
+        record_usage_and_charge(
+            db,
+            request_id=request_id,
+            api_key=api_key,
+            model=model,
+            model_alias=model.alias,
+            backend_model=model.backend_model,
+            node_id=model.node_id,
+            endpoint="/v1/chat/completions",
+            prompt_tokens=0,
+            completion_tokens=0,
+            ttft_ms=None,
+            total_ms=elapsed,
+            status_code=504,
+            error_message=err_msg,
+            client_ip=client_ip,
+        )
+        raise _openai_error(
+            504,
+            "El modelo tardó más de lo permitido generando la respuesta (timeout). Para documentos largos usa stream=true o limita max_tokens.",
+            "upstream_timeout",
+            "upstream_timeout",
+        )
     except Exception as exc:
         elapsed = int((time.perf_counter() - started) * 1000)
         detail = str(exc).strip()
