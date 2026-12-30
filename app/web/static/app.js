@@ -863,51 +863,44 @@ function viewKeyBilling(keyId) {
 let billComboInitialized = false;
 
 function getBillingSelectedKeyLabel(keyId) {
-  if (!keyId) return '';
+  if (!keyId) return 'Todos los clientes (Global)';
   const k = state.keys.find(item => String(item.id) === String(keyId));
-  if (!k) return '';
+  if (!k) return 'Todos los clientes (Global)';
   return `${k.name} — ${k.owner_label}${k.is_active ? '' : ' (Pausada)'}`;
 }
 
 function renderBillKeyDropdown(query = '') {
-  const dd = document.getElementById('billKeyDropdown');
+  const list = document.getElementById('billKeyOptions');
   const hidden = document.getElementById('billKeySelect');
-  if (!dd || !hidden) return;
+  if (!list || !hidden) return;
   const q = String(query || '').trim().toLowerCase();
   const currentId = hidden.value;
 
   const filtered = state.keys.filter(k => {
     if (!q) return true;
-    const hay = `${k.name || ''} ${k.owner_label || ''} ${k.key_prefix || ''} ${k.origin_domain || ''} ${k.environment || ''} ${k.billing_mode || ''}`.toLowerCase();
+    const hay = `${k.name || ''} ${k.owner_label || ''} ${k.key_prefix || ''} ${k.origin_domain || ''}`.toLowerCase();
     return hay.includes(q);
   });
 
   let html = `
     <button type="button" class="combo-option ${currentId === '' ? 'active' : ''}" data-key-id="">
       <span class="combo-option-main">Todos los clientes (Global)</span>
-      <span class="combo-option-sub">${state.keys.length} API keys registradas</span>
     </button>
   `;
 
   if (filtered.length) {
-    html += filtered.map(k => {
-      const modeLbl = k.billing_mode === 'prepaid' ? 'Pre-pago' : 'Post-pago';
-      const statusLbl = k.is_active ? 'Activa' : 'Pausada';
-      const subParts = [k.owner_label, k.key_prefix, modeLbl, k.environment, statusLbl].filter(Boolean);
-      return `
-        <button type="button" class="combo-option ${String(k.id) === currentId ? 'active' : ''}" data-key-id="${k.id}">
-          <span class="combo-option-main">${esc(k.name)}${k.is_active ? '' : ' (Pausada)'}</span>
-          <span class="combo-option-sub">${esc(subParts.join(' · '))}</span>
-        </button>`;
-    }).join('');
+    html += filtered.map(k => `
+      <button type="button" class="combo-option ${String(k.id) === currentId ? 'active' : ''}" data-key-id="${k.id}">
+        <span class="combo-option-main">${esc(k.name)}${k.is_active ? '' : ' (Pausada)'}</span>
+        <span class="combo-option-sub">${esc(k.owner_label || '')}${k.key_prefix ? ' · ' + esc(k.key_prefix) : ''}</span>
+      </button>`).join('');
   } else {
     html += `<div class="combo-empty">Sin coincidencias para "${esc(query)}"</div>`;
   }
 
-  dd.innerHTML = html;
-  dd.querySelectorAll('.combo-option').forEach(btn => {
-    btn.addEventListener('mousedown', (e) => {
-      e.preventDefault();
+  list.innerHTML = html;
+  list.querySelectorAll('.combo-option').forEach(btn => {
+    btn.addEventListener('click', () => {
       selectBillKey(btn.dataset.keyId || '', true);
     });
   });
@@ -915,42 +908,48 @@ function renderBillKeyDropdown(query = '') {
 
 function selectBillKey(keyId, triggerLoad = true) {
   const hidden = document.getElementById('billKeySelect');
-  const search = document.getElementById('billKeySearch');
-  const clearBtn = document.getElementById('billKeyClearBtn');
+  const label = document.getElementById('billKeyTriggerLabel');
   const dd = document.getElementById('billKeyDropdown');
-  if (!hidden || !search) return;
+  const trigger = document.getElementById('billKeyTrigger');
+  if (!hidden || !label) return;
 
   hidden.value = String(keyId || '');
-  search.value = keyId ? getBillingSelectedKeyLabel(keyId) : '';
-  if (clearBtn) clearBtn.style.display = keyId ? 'inline-flex' : 'none';
+  label.textContent = getBillingSelectedKeyLabel(hidden.value);
   if (dd) dd.classList.remove('open');
+  if (trigger) trigger.setAttribute('aria-expanded', 'false');
 
   if (triggerLoad) loadBilling({ allTime: state.billRangePreset === 'all' });
 }
 
 function initBillKeyCombobox() {
   if (billComboInitialized) return;
+  const trigger = document.getElementById('billKeyTrigger');
   const search = document.getElementById('billKeySearch');
-  const clearBtn = document.getElementById('billKeyClearBtn');
   const dd = document.getElementById('billKeyDropdown');
   const wrap = document.getElementById('billKeyCombo');
-  if (!search || !dd || !wrap) return;
+  if (!trigger || !search || !dd || !wrap) return;
   billComboInitialized = true;
 
-  search.addEventListener('focus', () => {
-    renderBillKeyDropdown('');
-    dd.classList.add('open');
+  trigger.addEventListener('click', () => {
+    const opening = !dd.classList.contains('open');
+    dd.classList.toggle('open', opening);
+    trigger.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    if (opening) {
+      search.value = '';
+      renderBillKeyDropdown('');
+      window.setTimeout(() => search.focus(), 20);
+    }
   });
 
   search.addEventListener('input', () => {
     renderBillKeyDropdown(search.value);
-    dd.classList.add('open');
   });
 
   search.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       dd.classList.remove('open');
-      search.blur();
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.focus();
     } else if (e.key === 'Enter') {
       const firstMatch = dd.querySelector('.combo-option[data-key-id]:not([data-key-id=""])') || dd.querySelector('.combo-option');
       if (firstMatch) {
@@ -960,119 +959,12 @@ function initBillKeyCombobox() {
     }
   });
 
-  if (clearBtn) {
-    clearBtn.addEventListener('click', () => {
-      selectBillKey('', true);
-      search.focus();
-    });
-  }
-
   document.addEventListener('click', (e) => {
     if (!wrap.contains(e.target)) {
       dd.classList.remove('open');
-      const hidden = document.getElementById('billKeySelect');
-      if (hidden) {
-        search.value = hidden.value ? getBillingSelectedKeyLabel(hidden.value) : '';
-      }
+      trigger.setAttribute('aria-expanded', 'false');
     }
   });
-}
-
-function populateBillingModelOptions() {
-  const mSel = document.getElementById('billModelSelect');
-  if (!mSel) return;
-  const prev = mSel.value;
-  mSel.innerHTML = '<option value="">Todos los modelos</option>' +
-    state.models.map(m => `<option value="${esc(m.alias)}">${esc(m.display_name || m.alias)} (${esc(m.alias)})</option>`).join('');
-  mSel.value = prev;
-}
-
-function onBillingFilterChange() {
-  loadBilling({ allTime: state.billRangePreset === 'all' });
-}
-
-function onBillingDateChange() {
-  state.billRangePreset = 'custom';
-  document.querySelectorAll('#billRangePills .range-pill').forEach(p => p.classList.remove('active'));
-  renderBillingFilterChips();
-}
-
-function removeBillingFilter(key) {
-  if (key === 'api_key_id') {
-    selectBillKey('', false);
-  } else if (key === 'model_alias') {
-    document.getElementById('billModelSelect').value = '';
-  } else if (key === 'billing_mode') {
-    document.getElementById('billModeSelect').value = '';
-  } else if (key === 'environment') {
-    document.getElementById('billEnvSelect').value = '';
-  } else if (key === 'key_status') {
-    document.getElementById('billStatusSelect').value = '';
-  } else if (key === 'date_range') {
-    setBillingRangePreset('all', true);
-    return;
-  }
-  loadBilling({ allTime: state.billRangePreset === 'all' });
-}
-
-function clearAllBillingFilters() {
-  selectBillKey('', false);
-  document.getElementById('billModelSelect').value = '';
-  document.getElementById('billModeSelect').value = '';
-  document.getElementById('billEnvSelect').value = '';
-  document.getElementById('billStatusSelect').value = '';
-  setBillingRangePreset('month', true);
-}
-
-function renderBillingFilterChips() {
-  const bar = document.getElementById('billActiveFilters');
-  if (!bar) return;
-  const chips = [];
-
-  const keyId = document.getElementById('billKeySelect')?.value || '';
-  if (keyId) {
-    chips.push({ key: 'api_key_id', label: 'Cliente', value: getBillingSelectedKeyLabel(keyId) || `#${keyId}` });
-  }
-  const modelAlias = document.getElementById('billModelSelect')?.value || '';
-  if (modelAlias) {
-    const m = state.models.find(item => item.alias === modelAlias);
-    chips.push({ key: 'model_alias', label: 'Agente IA', value: m ? `${m.display_name} (${m.alias})` : modelAlias });
-  }
-  const mode = document.getElementById('billModeSelect')?.value || '';
-  if (mode) {
-    chips.push({ key: 'billing_mode', label: 'Modalidad', value: mode === 'prepaid' ? 'Pre-pago' : 'Post-pago' });
-  }
-  const env = document.getElementById('billEnvSelect')?.value || '';
-  if (env) {
-    const envMap = { prod: 'Producción', demo: 'Demo', internal: 'Interno' };
-    chips.push({ key: 'environment', label: 'Entorno', value: envMap[env] || env });
-  }
-  const st = document.getElementById('billStatusSelect')?.value || '';
-  if (st) {
-    chips.push({ key: 'key_status', label: 'Estado', value: st === 'active' ? 'Activas' : 'Pausadas' });
-  }
-  const sd = document.getElementById('billStartDate')?.value || '';
-  const ed = document.getElementById('billEndDate')?.value || '';
-  if (state.billRangePreset !== 'all' && (sd || ed)) {
-    chips.push({ key: 'date_range', label: 'Rango', value: `${fmtShortDate(sd)} → ${fmtShortDate(ed)}` });
-  }
-
-  if (!chips.length) {
-    bar.style.display = 'none';
-    bar.innerHTML = '';
-    return;
-  }
-
-  bar.style.display = 'flex';
-  bar.innerHTML =
-    '<span class="filter-chips-label">Filtros activos:</span>' +
-    chips.map(c => `
-      <span class="filter-chip">
-        <span><strong>${esc(c.label)}:</strong> ${esc(c.value)}</span>
-        <button type="button" title="Quitar filtro" onclick="removeBillingFilter('${c.key}')">✕</button>
-      </span>
-    `).join('') +
-    '<button type="button" class="filter-clear-all" onclick="clearAllBillingFilters()">Limpiar todo</button>';
 }
 
 function setBillingRangePreset(preset, triggerLoad = true) {
@@ -1122,21 +1014,11 @@ async function loadBilling(opts = {}) {
       state.keys = kd.keys || [];
       state.keysDirty = false;
     }
-    if (!state.models.length) {
-      const md = await api('/api/admin/models');
-      state.models = md.models || [];
-    }
-    populateBillingModelOptions();
 
     const sel = document.getElementById('billKeySelect');
     const prevVal = state.pendingBillKeyId !== undefined ? state.pendingBillKeyId : sel.value;
     state.pendingBillKeyId = undefined;
     selectBillKey(prevVal || '', false);
-
-    const modelAlias = document.getElementById('billModelSelect')?.value || '';
-    const billingMode = document.getElementById('billModeSelect')?.value || '';
-    const environment = document.getElementById('billEnvSelect')?.value || '';
-    const keyStatus = document.getElementById('billStatusSelect')?.value || '';
 
     const sdEl = document.getElementById('billStartDate');
     const edEl = document.getElementById('billEndDate');
@@ -1145,16 +1027,11 @@ async function loadBilling(opts = {}) {
     const params = new URLSearchParams();
     params.set('tz_offset_min', String(getTzOffsetMin()));
     if (sel.value) params.set('api_key_id', sel.value);
-    if (modelAlias) params.set('model_alias', modelAlias);
-    if (billingMode) params.set('billing_mode', billingMode);
-    if (environment) params.set('environment', environment);
-    if (keyStatus) params.set('key_status', keyStatus);
     if (!isAllTime) {
       if (sdEl.value) params.set('start_date', sdEl.value);
       if (edEl.value) params.set('end_date', edEl.value);
     }
 
-    renderBillingFilterChips();
     const data = await api(`/api/admin/billing/statement?${params.toString()}`);
 
     if (data.applied_range) {
@@ -1165,7 +1042,6 @@ async function loadBilling(opts = {}) {
         const suffix = data.applied_range.is_all_time ? ' (Histórico)' : '';
         rangeLbl.textContent = `${fmtShortDate(data.applied_range.start_date)} → ${fmtShortDate(data.applied_range.end_date)}${suffix}`;
       }
-      renderBillingFilterChips();
     }
 
     const ledgerBox = document.getElementById('billLedgerContainer');
@@ -1266,17 +1142,9 @@ function exportBillingCsv() {
   const params = new URLSearchParams();
   params.set('tz_offset_min', String(getTzOffsetMin()));
   const k = document.getElementById('billKeySelect')?.value || '';
-  const modelAlias = document.getElementById('billModelSelect')?.value || '';
-  const billingMode = document.getElementById('billModeSelect')?.value || '';
-  const environment = document.getElementById('billEnvSelect')?.value || '';
-  const keyStatus = document.getElementById('billStatusSelect')?.value || '';
   const sd = document.getElementById('billStartDate')?.value || '';
   const ed = document.getElementById('billEndDate')?.value || '';
   if (k) params.set('api_key_id', k);
-  if (modelAlias) params.set('model_alias', modelAlias);
-  if (billingMode) params.set('billing_mode', billingMode);
-  if (environment) params.set('environment', environment);
-  if (keyStatus) params.set('key_status', keyStatus);
   if (state.billRangePreset !== 'all') {
     if (sd) params.set('start_date', sd);
     if (ed) params.set('end_date', ed);
