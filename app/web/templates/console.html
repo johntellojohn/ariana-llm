@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Ariana LLM Platform — Consola</title>
   <link rel="icon" type="image/png" href="/static/images/arifavicon.png?v={{ version }}" />
-  <link rel="stylesheet" href="/static/styles.css?v={{ version }}" />
+  <link rel="stylesheet" href="/static/styles.css?v={{ version }}-2" />
 </head>
 <body>
   <div class="app-shell">
@@ -220,20 +220,20 @@
 
         <div class="card" style="margin-bottom:16px; display:flex; gap:12px; flex-wrap:wrap; align-items:end; justify-content:space-between;">
           <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:end;">
-            <div class="field" style="min-width:260px;">
+            <div class="field" style="min-width:270px;">
               <label>Cliente / API Key</label>
-              <div class="combo-wrap" id="billKeyCombo">
-                <button id="billKeyTrigger" type="button" class="select combo-trigger" aria-haspopup="listbox" aria-expanded="false">
-                  <span id="billKeyTriggerLabel">Todos los clientes (Global)</span>
-                  <span class="combo-chevron" aria-hidden="true">▾</span>
-                </button>
+              <div class="combo-wrap" id="billKeyCombo" style="position:relative; width:100%;">
+                <input
+                  id="billKeySearch"
+                  type="text"
+                  class="input combo-input"
+                  placeholder="Todos los clientes (Global)"
+                  autocomplete="off"
+                  style="width:100%; padding-right:32px;"
+                />
+                <span class="combo-chevron" aria-hidden="true" style="position:absolute; right:11px; top:50%; transform:translateY(-50%); pointer-events:none; font-size:11px;">▾</span>
                 <input id="billKeySelect" type="hidden" value="" />
-                <div id="billKeyDropdown" class="combo-dropdown" role="listbox">
-                  <div class="combo-search-box">
-                    <input id="billKeySearch" type="text" class="input combo-search-input" placeholder="Buscar cliente o API key..." autocomplete="off" />
-                  </div>
-                  <div id="billKeyOptions" class="combo-options"></div>
-                </div>
+                <div id="billKeyDropdown" class="combo-dropdown" role="listbox" style="display:none;"></div>
               </div>
             </div>
             <div class="field">
@@ -576,6 +576,6 @@
   <script>
     window.ARIANA_PUBLIC_URL = {{ public_base_url | tojson }};
   </script>
-  <script src="/static/app.js?v={{ version }}"></script>
+  <script src="/static/app.js?v={{ version }}-2"></script>
 </body>
 </html>
