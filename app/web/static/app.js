@@ -863,16 +863,22 @@ function viewKeyBilling(keyId) {
 let billComboInitialized = false;
 
 function getBillingSelectedKeyLabel(keyId) {
-  if (!keyId) return 'Todos los clientes (Global)';
+  if (!keyId) return '';
   const k = state.keys.find(item => String(item.id) === String(keyId));
-  if (!k) return 'Todos los clientes (Global)';
-  return `${k.name} — ${k.owner_label}${k.is_active ? '' : ' (Pausada)'}`;
+  if (!k) return '';
+  return `${k.name}${k.is_active ? '' : ' (Pausada)'}`;
+}
+
+function setBillDropdownOpen(open) {
+  const dd = document.getElementById('billKeyDropdown');
+  if (!dd) return;
+  dd.style.display = open ? 'block' : 'none';
 }
 
 function renderBillKeyDropdown(query = '') {
-  const list = document.getElementById('billKeyOptions');
+  const dd = document.getElementById('billKeyDropdown');
   const hidden = document.getElementById('billKeySelect');
-  if (!list || !hidden) return;
+  if (!dd || !hidden) return;
   const q = String(query || '').trim().toLowerCase();
   const currentId = hidden.value;
 
@@ -882,25 +888,29 @@ function renderBillKeyDropdown(query = '') {
     return hay.includes(q);
   });
 
-  let html = `
-    <button type="button" class="combo-option ${currentId === '' ? 'active' : ''}" data-key-id="">
-      <span class="combo-option-main">Todos los clientes (Global)</span>
-    </button>
-  `;
+  let html = '';
+  if (!q) {
+    html += `
+      <button type="button" class="combo-option ${currentId === '' ? 'active' : ''}" data-key-id="">
+        <span class="combo-option-main">Todos los clientes (Global)</span>
+      </button>
+    `;
+  }
 
   if (filtered.length) {
     html += filtered.map(k => `
       <button type="button" class="combo-option ${String(k.id) === currentId ? 'active' : ''}" data-key-id="${k.id}">
         <span class="combo-option-main">${esc(k.name)}${k.is_active ? '' : ' (Pausada)'}</span>
-        <span class="combo-option-sub">${esc(k.owner_label || '')}${k.key_prefix ? ' · ' + esc(k.key_prefix) : ''}</span>
+        <span class="combo-option-sub">${esc(k.key_prefix || k.owner_label || '')}</span>
       </button>`).join('');
   } else {
     html += `<div class="combo-empty">Sin coincidencias para "${esc(query)}"</div>`;
   }
 
-  list.innerHTML = html;
-  list.querySelectorAll('.combo-option').forEach(btn => {
-    btn.addEventListener('click', () => {
+  dd.innerHTML = html;
+  dd.querySelectorAll('.combo-option').forEach(btn => {
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
       selectBillKey(btn.dataset.keyId || '', true);
     });
   });
@@ -908,50 +918,54 @@ function renderBillKeyDropdown(query = '') {
 
 function selectBillKey(keyId, triggerLoad = true) {
   const hidden = document.getElementById('billKeySelect');
-  const label = document.getElementById('billKeyTriggerLabel');
-  const dd = document.getElementById('billKeyDropdown');
-  const trigger = document.getElementById('billKeyTrigger');
-  if (!hidden || !label) return;
+  const search = document.getElementById('billKeySearch');
+  if (!hidden || !search) return;
 
   hidden.value = String(keyId || '');
-  label.textContent = getBillingSelectedKeyLabel(hidden.value);
-  if (dd) dd.classList.remove('open');
-  if (trigger) trigger.setAttribute('aria-expanded', 'false');
+  search.value = hidden.value ? getBillingSelectedKeyLabel(hidden.value) : '';
+  setBillDropdownOpen(false);
 
   if (triggerLoad) loadBilling({ allTime: state.billRangePreset === 'all' });
 }
 
 function initBillKeyCombobox() {
   if (billComboInitialized) return;
-  const trigger = document.getElementById('billKeyTrigger');
   const search = document.getElementById('billKeySearch');
   const dd = document.getElementById('billKeyDropdown');
   const wrap = document.getElementById('billKeyCombo');
-  if (!trigger || !search || !dd || !wrap) return;
+  if (!search || !dd || !wrap) return;
   billComboInitialized = true;
 
-  trigger.addEventListener('click', () => {
-    const opening = !dd.classList.contains('open');
-    dd.classList.toggle('open', opening);
-    trigger.setAttribute('aria-expanded', opening ? 'true' : 'false');
-    if (opening) {
-      search.value = '';
-      renderBillKeyDropdown('');
-      window.setTimeout(() => search.focus(), 20);
-    }
+  search.addEventListener('focus', () => {
+    search.select();
+    renderBillKeyDropdown('');
+    setBillDropdownOpen(true);
+  });
+
+  search.addEventListener('click', () => {
+    renderBillKeyDropdown('');
+    setBillDropdownOpen(true);
   });
 
   search.addEventListener('input', () => {
     renderBillKeyDropdown(search.value);
+    setBillDropdownOpen(true);
+    if (!search.value.trim()) {
+      const hidden = document.getElementById('billKeySelect');
+      if (hidden && hidden.value) {
+        hidden.value = '';
+      }
+    }
   });
 
   search.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      dd.classList.remove('open');
-      trigger.setAttribute('aria-expanded', 'false');
-      trigger.focus();
+      setBillDropdownOpen(false);
+      const hidden = document.getElementById('billKeySelect');
+      if (hidden) search.value = hidden.value ? getBillingSelectedKeyLabel(hidden.value) : '';
+      search.blur();
     } else if (e.key === 'Enter') {
-      const firstMatch = dd.querySelector('.combo-option[data-key-id]:not([data-key-id=""])') || dd.querySelector('.combo-option');
+      const firstMatch = dd.querySelector('.combo-option[data-key-id]');
       if (firstMatch) {
         e.preventDefault();
         selectBillKey(firstMatch.dataset.keyId || '', true);
@@ -961,8 +975,11 @@ function initBillKeyCombobox() {
 
   document.addEventListener('click', (e) => {
     if (!wrap.contains(e.target)) {
-      dd.classList.remove('open');
-      trigger.setAttribute('aria-expanded', 'false');
+      setBillDropdownOpen(false);
+      const hidden = document.getElementById('billKeySelect');
+      if (hidden) {
+        search.value = hidden.value ? getBillingSelectedKeyLabel(hidden.value) : '';
+      }
     }
   });
 }
