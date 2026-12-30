@@ -1054,12 +1054,21 @@ def admin_revoke_or_delete_key(
 @router.get("/api/admin/billing/statement")
 def admin_billing_statement(
     api_key_id: int | None = Query(default=None),
+    model_alias: str | None = Query(default=None),
+    billing_mode: str | None = Query(default=None),
+    environment: str | None = Query(default=None),
+    key_status: str | None = Query(default=None),
     start_date: str | None = Query(default=None),
     end_date: str | None = Query(default=None),
     tz_offset_min: int | None = Query(default=None, ge=-840, le=840),
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    model_filter = (model_alias or "").strip() or None
+    mode_filter = (billing_mode or "").strip().lower() or None
+    env_filter = (environment or "").strip().lower() or None
+    status_filter = (key_status or "").strip().lower() or None
+
     start_dt = _parse_iso_date(start_date, end_of_day=False, tz_offset_min=tz_offset_min)
     end_dt = _parse_iso_date(end_date, end_of_day=True, tz_offset_min=tz_offset_min)
 
@@ -1074,6 +1083,8 @@ def admin_billing_statement(
         bounds_stmt = select(func.min(UsageLog.created_at), func.max(UsageLog.created_at))
         if api_key_id is not None:
             bounds_stmt = bounds_stmt.where(UsageLog.api_key_id == api_key_id)
+        if model_filter:
+            bounds_stmt = bounds_stmt.where(UsageLog.model_alias == model_filter)
         min_dt, max_dt = db.execute(bounds_stmt).one()
         eff_start = start_date[:10] if start_date else (_to_local_date_str(min_dt, tz_offset_min) if min_dt else today_str)
         max_str = _to_local_date_str(max_dt, tz_offset_min) if max_dt else today_str
@@ -1088,7 +1099,9 @@ def admin_billing_statement(
         key_obj = db.get(ApiKey, api_key_id)
         if key_obj is None:
             raise HTTPException(status_code=404, detail="API Key no encontrada.")
-        statement = get_key_billing_statement(db, key_obj, start_dt=start_dt, end_dt=end_dt)
+        statement = get_key_billing_statement(
+            db, key_obj, start_dt=start_dt, end_dt=end_dt, model_alias=model_filter
+        )
         ledger = db.scalars(
             select(BillingLedger)
             .where(BillingLedger.api_key_id == key_obj.id)
@@ -1109,14 +1122,29 @@ def admin_billing_statement(
         ]
         return {"scope": "key", "applied_range": applied_range, "statement": statement}
 
-    # Global overview across all keys
-    keys = db.scalars(select(ApiKey).order_by(ApiKey.created_at.desc())).all()
-    statements = [get_key_billing_statement(db, k, start_dt=start_dt, end_dt=end_dt) for k in keys]
-    total_period_cost = sum(Decimal(str(s["period"]["cost_usd"])) for s in statements)
-    total_due = sum(Decimal(str(s["lifetime"]["amount_due_usd"])) for s in statements)
-    total_consumed = sum(Decimal(str(s["lifetime"]["total_consumed_usd"])) for s in statements)
-    total_payments = sum(Decimal(str(s["lifetime"]["total_payments_usd"])) for s in statements)
-    total_credit = sum(Decimal(str(s["lifetime"]["credit_balance_usd"])) for s in statements)
+    # Global overview across filtered keys
+    keys_stmt = select(ApiKey).order_by(ApiKey.created_at.desc())
+    if mode_filter in ("postpaid", "prepaid"):
+        keys_stmt = keys_stmt.where(ApiKey.billing_mode == mode_filter)
+    if env_filter in ("prod", "demo", "internal"):
+        keys_stmt = keys_stmt.where(ApiKey.environment == env_filter)
+    if status_filter == "active":
+        keys_stmt = keys_stmt.where(ApiKey.is_active.is_(True))
+    elif status_filter == "paused":
+        keys_stmt = keys_stmt.where(ApiKey.is_active.is_(False))
+    keys = db.scalars(keys_stmt).all()
+    filtered_key_ids = [k.id for k in keys]
+    has_key_filters = bool(mode_filter or env_filter or status_filter)
+
+    statements = [
+        get_key_billing_statement(db, k, start_dt=start_dt, end_dt=end_dt, model_alias=model_filter)
+        for k in keys
+    ]
+    total_period_cost = sum((Decimal(str(s["period"]["cost_usd"])) for s in statements), Decimal("0"))
+    total_due = sum((Decimal(str(s["lifetime"]["amount_due_usd"])) for s in statements), Decimal("0"))
+    total_consumed = sum((Decimal(str(s["lifetime"]["total_consumed_usd"])) for s in statements), Decimal("0"))
+    total_payments = sum((Decimal(str(s["lifetime"]["total_payments_usd"])) for s in statements), Decimal("0"))
+    total_credit = sum((Decimal(str(s["lifetime"]["credit_balance_usd"])) for s in statements), Decimal("0"))
 
     # Global tariff breakdown
     filters = []
@@ -1124,6 +1152,13 @@ def admin_billing_statement(
         filters.append(UsageLog.created_at >= start_dt)
     if end_dt:
         filters.append(UsageLog.created_at <= end_dt)
+    if model_filter:
+        filters.append(UsageLog.model_alias == model_filter)
+    if has_key_filters:
+        if filtered_key_ids:
+            filters.append(UsageLog.api_key_id.in_(filtered_key_ids))
+        else:
+            filters.append(UsageLog.api_key_id == -1)
 
     global_rows = db.execute(
         select(
@@ -1206,22 +1241,45 @@ def admin_add_ledger(
 @router.get("/api/admin/billing/export.csv")
 def admin_export_billing_csv(
     api_key_id: int | None = Query(default=None),
+    model_alias: str | None = Query(default=None),
+    billing_mode: str | None = Query(default=None),
+    environment: str | None = Query(default=None),
+    key_status: str | None = Query(default=None),
     start_date: str | None = Query(default=None),
     end_date: str | None = Query(default=None),
     tz_offset_min: int | None = Query(default=None, ge=-840, le=840),
     admin: AdminUser = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    model_filter = (model_alias or "").strip() or None
+    mode_filter = (billing_mode or "").strip().lower() or None
+    env_filter = (environment or "").strip().lower() or None
+    status_filter = (key_status or "").strip().lower() or None
+
     start_dt = _parse_iso_date(start_date, end_of_day=False, tz_offset_min=tz_offset_min)
     end_dt = _parse_iso_date(end_date, end_of_day=True, tz_offset_min=tz_offset_min)
 
     stmt = select(UsageLog).order_by(UsageLog.created_at.desc())
     if api_key_id is not None:
         stmt = stmt.where(UsageLog.api_key_id == api_key_id)
+    if model_filter:
+        stmt = stmt.where(UsageLog.model_alias == model_filter)
     if start_dt is not None:
         stmt = stmt.where(UsageLog.created_at >= start_dt)
     if end_dt is not None:
         stmt = stmt.where(UsageLog.created_at <= end_dt)
+    if (mode_filter or env_filter or status_filter) and api_key_id is None:
+        keys_stmt = select(ApiKey.id)
+        if mode_filter in ("postpaid", "prepaid"):
+            keys_stmt = keys_stmt.where(ApiKey.billing_mode == mode_filter)
+        if env_filter in ("prod", "demo", "internal"):
+            keys_stmt = keys_stmt.where(ApiKey.environment == env_filter)
+        if status_filter == "active":
+            keys_stmt = keys_stmt.where(ApiKey.is_active.is_(True))
+        elif status_filter == "paused":
+            keys_stmt = keys_stmt.where(ApiKey.is_active.is_(False))
+        matching_ids = list(db.scalars(keys_stmt).all())
+        stmt = stmt.where(UsageLog.api_key_id.in_(matching_ids) if matching_ids else (UsageLog.api_key_id == -1))
 
     key_names = {k.id: f"{k.name} ({k.owner_label})" for k in db.scalars(select(ApiKey)).all()}
 

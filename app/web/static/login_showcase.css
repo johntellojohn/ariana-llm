@@ -21,7 +21,9 @@
   --shadow-card: 0 1.5rem 4rem rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --shadow-dock: 0 1rem 3rem rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.09);
   --neu-bg: rgba(9, 12, 22, 0.72);
+  --neu-autofill-bg: #0c101d;
   --neu-shadow: inset 0.18rem 0.18rem 0.45rem rgba(0, 0, 0, 0.62), inset -0.14rem -0.14rem 0.4rem rgba(255, 255, 255, 0.055);
+  color-scheme: dark;
   --neu-focus: inset 0.18rem 0.18rem 0.45rem rgba(0, 0, 0, 0.62), 0 0 0 0.14rem rgba(16, 163, 127, 0.42);
   --btn-primary-bg: #f3f5fa;
   --btn-primary-fg: #0b0e17;
@@ -55,7 +57,9 @@
   --shadow-card: 0 1.4rem 3.5rem rgba(17, 24, 39, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --shadow-dock: 0 0.9rem 2.5rem rgba(17, 24, 39, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --neu-bg: #f1f0ec;
+  --neu-autofill-bg: #f1f0ec;
   --neu-shadow: inset 0.18rem 0.18rem 0.42rem rgba(17, 24, 39, 0.10), inset -0.18rem -0.18rem 0.42rem rgba(255, 255, 255, 0.92);
+  color-scheme: light;
   --neu-focus: inset 0.18rem 0.18rem 0.42rem rgba(17, 24, 39, 0.09), 0 0 0 0.14rem rgba(15, 138, 108, 0.34);
   --btn-primary-bg: #111827;
   --btn-primary-fg: #ffffff;
@@ -113,8 +117,10 @@ button {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(60vmax 45vmax at 18% 12%, var(--bg-radial-1), transparent 65%),
-    radial-gradient(55vmax 45vmax at 85% 84%, var(--bg-radial-2), transparent 65%);
+    radial-gradient(58vmax 44vmax at 18% 12%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 65%),
+    radial-gradient(52vmax 42vmax at 85% 84%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 65%),
+    radial-gradient(40vmax 34vmax at 50% 48%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%);
+  transition: background 0.45s ease;
 }
 
 /* ---------------- Page Shell ---------------- */
@@ -157,6 +163,8 @@ button {
   object-fit: contain;
   display: block;
   flex-shrink: 0;
+  box-shadow: 0 0.35rem 1.25rem color-mix(in srgb, var(--accent) 28%, transparent);
+  transition: box-shadow 0.35s ease;
 }
 
 .brand-sub {
@@ -175,20 +183,22 @@ button {
   width: clamp(2.25rem, 3vw, 2.55rem);
   height: clamp(2.25rem, 3vw, 2.55rem);
   border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  color: var(--text);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+  transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.12s ease;
 }
 
 .icon-btn:hover {
-  background: var(--surface-hover);
-  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+  box-shadow: 0 0.3rem 1.1rem color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 .icon-btn:active {
@@ -198,28 +208,31 @@ button {
 .icon-btn svg {
   width: 1.08rem;
   height: 1.08rem;
+  color: var(--accent);
+  transition: color 0.35s ease;
 }
 
 .cta-btn {
   padding: clamp(0.5rem, 1vw, 0.65rem) clamp(0.95rem, 2vw, 1.35rem);
   border-radius: 999px;
-  border: none;
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 68%, #4f46e5));
+  color: #ffffff;
   font-weight: 600;
   font-size: clamp(0.82rem, 1.2vw, 0.92rem);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  transition: background 0.18s ease, transform 0.12s ease, box-shadow 0.18s ease;
+  box-shadow: 0 0.4rem 1.35rem color-mix(in srgb, var(--accent) 32%, transparent);
+  transition: filter 0.18s ease, transform 0.12s ease, box-shadow 0.35s ease, background 0.35s ease;
   white-space: nowrap;
 }
 
 .cta-btn:hover {
-  background: var(--btn-primary-hover);
+  filter: brightness(1.07);
   transform: translateY(-1px);
-  box-shadow: 0 0.5rem 1.4rem rgba(0, 0, 0, 0.22);
+  box-shadow: 0 0.55rem 1.65rem color-mix(in srgb, var(--accent) 44%, transparent);
 }
 
 .cta-btn:active {
@@ -719,6 +732,32 @@ button {
   transform: translateY(0) scale(1);
 }
 
+.modal-head-brand {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.78rem;
+  min-width: 0;
+}
+
+.lock-badge {
+  width: 2.55rem;
+  height: 2.55rem;
+  border-radius: 0.82rem;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #3b82f6));
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 0.45rem 1.35rem color-mix(in srgb, var(--accent) 32%, transparent);
+  transition: background 0.35s ease, box-shadow 0.35s ease;
+}
+
+.lock-badge svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
 .modal-head {
   display: flex;
   align-items: flex-start;
@@ -816,7 +855,23 @@ button {
 
 .neu-input:focus {
   border-color: var(--accent);
-  box-shadow: var(--neu-focus);
+  box-shadow: var(--neu-shadow), 0 0 0 0.16rem color-mix(in srgb, var(--accent) 38%, transparent);
+}
+
+.neu-input:-webkit-autofill,
+.neu-input:-webkit-autofill:hover,
+.neu-input:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  box-shadow: 0 0 0 100vmax var(--neu-autofill-bg) inset, var(--neu-shadow);
+  transition: background-color 99999s ease-out 0s;
+}
+
+.neu-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 100vmax var(--neu-autofill-bg) inset, 0 0 0 0.16rem color-mix(in srgb, var(--accent) 38%, transparent);
 }
 
 .login-submit {
@@ -825,18 +880,19 @@ button {
   padding: 0.85rem 1.2rem;
   border-radius: 0.95rem;
   border: none;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 68%, #4f46e5));
   color: #fff;
   font-weight: 700;
   font-size: clamp(0.88rem, 1.2vw, 0.96rem);
   cursor: pointer;
-  transition: opacity 0.16s ease, transform 0.1s ease, box-shadow 0.18s ease;
-  box-shadow: 0 0.5rem 1.6rem rgba(16, 163, 127, 0.28);
+  transition: filter 0.16s ease, transform 0.1s ease, box-shadow 0.35s ease, background 0.35s ease;
+  box-shadow: 0 0.5rem 1.6rem color-mix(in srgb, var(--accent) 34%, transparent);
 }
 
 .login-submit:hover {
-  opacity: 0.95;
+  filter: brightness(1.07);
   transform: translateY(-1px);
+  box-shadow: 0 0.65rem 1.9rem color-mix(in srgb, var(--accent) 44%, transparent);
 }
 
 .login-submit:disabled {
