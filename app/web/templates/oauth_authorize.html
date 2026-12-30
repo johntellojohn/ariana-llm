@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Conectar con {{ service_name }}</title>
+    <link rel="icon" type="image/png" href="/static/images/arifavicon.png" />
     <link rel="stylesheet" href="/static/styles.css">
     <style>
         body {
@@ -30,10 +31,7 @@
         }
         .oauth-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
         .oauth-mark {
-            width: 44px; height: 44px; border-radius: 13px; display: flex; align-items: center; justify-content: center;
-            font-weight: 900; font-size: 18px; color: #fff;
-            background: linear-gradient(135deg, #10a37f, #7c3aed);
-            box-shadow: 0 8px 24px rgba(16, 163, 127, 0.35);
+            width: 44px; height: 44px; border-radius: 13px; object-fit: contain; display: block; flex-shrink: 0;
         }
         .oauth-title { margin: 0; font-size: 1.08rem; font-weight: 800; }
         .oauth-sub { font-size: 0.78rem; color: #94a3b8; margin-top: 2px; }
@@ -81,7 +79,7 @@
 <body>
 <div class="oauth-card">
     <div class="oauth-head">
-        <div class="oauth-mark">A</div>
+        <img src="/static/images/arifavicon.png" alt="{{ service_name }}" class="oauth-mark" />
         <div>
             <h1 class="oauth-title">Conectar con {{ service_name }}</h1>
             <div class="oauth-sub">Autorización segura OAuth 2.0 · Ecosistema Ariana</div>

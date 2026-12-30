@@ -50,14 +50,9 @@ body.login-body {
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #10a37f, #7c5cff);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-weight: 800;
-  font-size: 14px;
-  box-shadow: 0 4px 14px rgba(16, 163, 127, 0.25);
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
 }
 .login-main {
   flex: 1;
