@@ -1,85 +1,224 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Ariana LLM Platform — Iniciar sesión</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <title>Ariana LLM Platform — Catálogo e Inicio de sesión</title>
+  <link rel="icon" type="image/png" href="/static/images/arifavicon.png?v={{ version }}" />
+  <link rel="stylesheet" href="/static/login_showcase.css?v={{ version }}" />
 </head>
-<body class="login-body">
-  <header class="login-header">
-    <a href="/login" class="brand-lockup" style="color:#111827;">
-      <span class="brand-mark">A</span>
-      <span>Ariana LLM <span style="font-weight:400; color:#6b7280;">Platform</span></span>
-    </a>
-    <a href="/docs" style="font-size:13.5px; font-weight:600; color:#374151;">Documentación API →</a>
-  </header>
+<body>
+  <canvas id="dotBg" aria-hidden="true"></canvas>
+  <div class="ambient-glow" aria-hidden="true"></div>
 
-  <main class="login-main">
-    <div class="login-box">
-      <h1>Construye sobre la plataforma Ariana LLM</h1>
-      <p class="subtitle">Inicia sesión para administrar modelos propios, tarifas históricas, tokens por cliente y consumo en tiempo real.</p>
+  <div class="page-shell">
+    <!-- ==================== TOP HEADER ==================== -->
+    <header class="topbar">
+      <a href="/login" class="brand-lockup" aria-label="Ariana LLM Platform">
+        <img src="/static/images/arifavicon.png?v={{ version }}" alt="Ariana LLM" class="brand-mark" />
+        <span>Ariana LLM <span class="brand-sub">Platform</span></span>
+      </a>
+
+      <div class="topbar-actions">
+        <button id="themeToggle" class="icon-btn" type="button" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema">
+          <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg id="iconMoon" class="is-hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+
+        <button class="cta-btn" type="button" data-open-modal="loginModal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          <span>Iniciar sesión</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== SPOTLIGHT STAGE ==================== -->
+    <main class="stage-main">
+      <div class="spotlight-row">
+        <button id="prevBtn" class="nav-arrow" type="button" aria-label="Modelo anterior" title="Anterior (←)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6"></path>
+          </svg>
+        </button>
+
+        <section id="spotlightCard" class="spotlight-card" aria-live="polite">
+          <div id="spotlightContent" style="display:contents;">
+            <div class="canvas-stage">
+              <canvas id="modelCanvas" aria-label="Visualización interactiva del modelo"></canvas>
+              <span class="canvas-hint">Haz clic o arrastra para interactuar</span>
+            </div>
+
+            <div class="model-info">
+              <div class="badge-row">
+                <span class="tier-pill">
+                  <span class="tier-dot" aria-hidden="true"></span>
+                  <span id="modelTier">Profesional</span>
+                </span>
+                <span id="modelCode" class="code-pill">ariana-pro</span>
+              </div>
+
+              <h1 id="modelName" class="model-name">Ariana LLM</h1>
+              <p id="modelPurpose" class="model-purpose"></p>
+
+              <div class="metrics-grid">
+                <div class="metric-box">
+                  <div class="metric-head">
+                    <span>Potencia</span>
+                    <span id="powerVal" class="metric-val">4/5</span>
+                  </div>
+                  <div id="powerBar" class="segment-bar" aria-hidden="true"></div>
+                </div>
+                <div class="metric-box">
+                  <div class="metric-head">
+                    <span>Velocidad</span>
+                    <span id="speedVal" class="metric-val">Rápida</span>
+                  </div>
+                  <div id="speedBar" class="segment-bar" aria-hidden="true"></div>
+                </div>
+              </div>
+
+              <div class="rates-row">
+                <div class="rate-card">
+                  <div class="rate-label">Entrada / 1M tokens</div>
+                  <div class="rate-value"><span id="rateIn">$0.00</span> <span class="rate-unit">USD</span></div>
+                </div>
+                <div class="rate-card">
+                  <div class="rate-label">Salida / 1M tokens</div>
+                  <div class="rate-value"><span id="rateOut">$0.00</span> <span class="rate-unit">USD</span></div>
+                </div>
+              </div>
+
+              <div class="info-actions">
+                <button id="copyModelCodeBtn" class="ghost-btn" type="button">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                  </svg>
+                  <span>Copiar ID</span>
+                </button>
+                <a class="ghost-btn" href="/docs#examples">Ver ejemplos API</a>
+                <span id="modelCounter" class="counter-text">1 / 1</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="emptyState" class="empty-state is-hidden">
+            <h2>No hay modelos activos publicados</h2>
+            <p>Inicia sesión en la consola de administración para activar o registrar modelos en el catálogo de Ariana LLM.</p>
+            <button class="cta-btn" type="button" data-open-modal="loginModal">Iniciar sesión</button>
+          </div>
+        </section>
+
+        <button id="nextBtn" class="nav-arrow" type="button" aria-label="Siguiente modelo" title="Siguiente (→)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18l6-6-6-6"></path>
+          </svg>
+        </button>
+      </div>
+
+      <nav id="quickBar" class="quick-bar" aria-label="Selector rápido de modelos"></nav>
+    </main>
+
+    <!-- ==================== BOTTOM DOCK ==================== -->
+    <footer class="dock-wrap">
+      <nav class="dock" aria-label="Accesos del ecosistema">
+        <a class="dock-item" href="/docs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+            <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+          </svg>
+          <span>Documentación API</span>
+        </a>
+
+        <a class="dock-item" href="/docs#models">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+          <span>Modelos y Tarifas</span>
+        </a>
+
+        <a class="dock-item" href="/docs#eva">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22v-5"></path>
+            <path d="M9 8V2"></path>
+            <path d="M15 8V2"></path>
+            <path d="M18 8v5a6 6 0 0 1-12 0V8z"></path>
+          </svg>
+          <span>Conectar EVA</span>
+        </a>
+
+        <a class="dock-item" href="/swagger">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+          </svg>
+          <span>Referencia OpenAPI</span>
+        </a>
+      </nav>
+    </footer>
+  </div>
+
+  <!-- ==================== MODAL: ADMIN LOGIN ==================== -->
+  <div id="loginModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <h2 id="loginModalTitle" class="modal-title">Acceso Administrador</h2>
+          <p class="modal-sub">Administra modelos, tarifas históricas, tokens y consumo en tiempo real.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        </button>
+      </div>
 
       <form id="loginForm" class="login-form">
-        <input id="identifier" class="login-input" type="text" placeholder="Usuario o correo electrónico" autocomplete="username" required />
-        <input id="password" class="login-input" type="password" placeholder="Contraseña" autocomplete="current-password" required />
-        <button id="loginBtn" class="login-btn" type="submit">Continuar</button>
-      </form>
-      <div id="loginError" class="login-error"></div>
-    </div>
+        <div class="input-group">
+          <label class="input-label" for="identifier">Usuario o correo electrónico</label>
+          <div class="neu-input-wrap">
+            <svg class="neu-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+            <input id="identifier" class="neu-input" type="text" placeholder="admin o correo@empresa.com" autocomplete="username" required />
+          </div>
+        </div>
 
-    <div class="login-cards">
-      <a class="login-card" href="/docs">
-        <div class="login-card-icon">📘</div>
-        <div class="login-card-title">Documentación API</div>
-        <div class="login-card-desc">Aprende a consumir endpoints OpenAI-compatible en minutos.</div>
-      </a>
-      <a class="login-card" href="/docs#models">
-        <div class="login-card-icon">⚡</div>
-        <div class="login-card-title">Modelos y Tarifas</div>
-        <div class="login-card-desc">Equivalencias de referencia, capacidades y precios vigentes por 1M tokens.</div>
-      </a>
-      <a class="login-card" href="/docs#eva">
-        <div class="login-card-icon">🔌</div>
-        <div class="login-card-title">Conectar EVA</div>
-        <div class="login-card-desc">Usa Ariana LLM en tus agentes de WhatsApp, documentos y voz.</div>
-      </a>
-      <a class="login-card" href="/swagger">
-        <div class="login-card-icon">{}</div>
-        <div class="login-card-title">Referencia OpenAPI</div>
-        <div class="login-card-desc">Explora el esquema técnico completo de rutas y parámetros.</div>
-      </a>
+        <div class="input-group">
+          <label class="input-label" for="password">Contraseña</label>
+          <div class="neu-input-wrap">
+            <svg class="neu-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <input id="password" class="neu-input" type="password" placeholder="••••••••" autocomplete="current-password" required />
+          </div>
+        </div>
+
+        <button id="loginBtn" class="login-submit" type="submit">Continuar</button>
+      </form>
+
+      <div id="loginError" class="login-error" role="alert"></div>
+
+      <div class="modal-foot">
+        <a href="/portal/login">¿Eres cliente? Ir al Portal →</a>
+      </div>
     </div>
-  </main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script>
-    const form = document.getElementById('loginForm');
-    const errBox = document.getElementById('loginError');
-    const btn = document.getElementById('loginBtn');
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      errBox.style.display = 'none';
-      btn.disabled = true;
-      btn.textContent = 'Verificando...';
-      try {
-        const res = await fetch('/api/admin/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            identifier: document.getElementById('identifier').value.trim(),
-            password: document.getElementById('password').value,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Error al iniciar sesión');
-        window.location.href = '/app';
-      } catch (err) {
-        errBox.textContent = err.message;
-        errBox.style.display = 'block';
-        btn.disabled = false;
-        btn.textContent = 'Continuar';
-      }
-    });
+    window.ARIANA_PUBLIC_URL = {{ public_base_url | tojson }};
+    window.ARIANA_INITIAL_MODELS = {{ initial_models | tojson }};
   </script>
+  <script src="/static/login_showcase.js?v={{ version }}"></script>
 </body>
 </html>
