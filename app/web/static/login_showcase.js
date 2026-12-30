@@ -118,6 +118,17 @@
     ];
   }
 
+  function rgbToHex(rgb) {
+    if (!Array.isArray(rgb) || rgb.length < 3) return '#10a37f';
+    return (
+      '#' +
+      rgb
+        .slice(0, 3)
+        .map((c) => clamp(Math.round(c), 0, 255).toString(16).padStart(2, '0'))
+        .join('')
+    );
+  }
+
   function hexToRgb(hex) {
     const clean = String(hex || '').replace('#', '').trim();
     if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
@@ -185,6 +196,7 @@
     const accentRgb = hexToRgb(model?.accent_hex);
 
     const rgb = accentRgb || hslToRgb(baseHue, 0.58 + n2 * 0.14, 0.58);
+    const accentHex = accentRgb ? String(model.accent_hex) : rgbToHex(rgb);
     const rgb2 = hslToRgb(baseHue + 38 + n3 * 24, 0.62, 0.56);
     const rgb3 = hslToRgb(baseHue - 42 - n2 * 22, 0.54, 0.60);
 
@@ -215,6 +227,7 @@
       category,
       power,
       speed,
+      accentHex,
       rgb,
       rgb2,
       rgb3,
@@ -234,9 +247,11 @@
     };
   }
 
-  function applyAccentCss(rgb) {
-    if (!rgb) return;
-    document.documentElement.style.setProperty('--orb-accent', `${rgb[0]}, ${rgb[1]}, ${rgb[2]}`);
+  function updateAccentCss(accentHex, rgb) {
+    const hex = accentHex || '#10a37f';
+    document.documentElement.style.setProperty('--accent', hex);
+    const c = rgb || hexToRgb(hex) || [16, 163, 127];
+    document.documentElement.style.setProperty('--orb-accent', `${c[0]}, ${c[1]}, ${c[2]}`);
   }
 
   // ---------------- Theme Management ----------------
@@ -314,7 +329,7 @@
 
     const m = models[activeIndex];
     targetPhysics = buildModelPhysics(m);
-    applyAccentCss(targetPhysics.rgb);
+    updateAccentCss(targetPhysics.accentHex, targetPhysics.rgb);
 
     if (elTier) elTier.textContent = m.tier || 'Profesional';
     if (elCode) elCode.textContent = m.code;
@@ -394,8 +409,13 @@
     const styles = getComputedStyle(document.documentElement);
     const dotRgb = styles.getPropertyValue('--dot-color').trim() || '148, 163, 184';
     const baseAlpha = parseFloat(styles.getPropertyValue('--dot-base-alpha')) || 0.2;
+    const activeRgb = hexToRgb(targetPhysics?.accentHex) || [
+      Math.round(morph.r),
+      Math.round(morph.g),
+      Math.round(morph.b),
+    ];
     const spacing = clamp(Math.round(Math.min(dotW, dotH) / 24), 22, 34);
-    const radius = 135;
+    const radius = 140;
     const radiusSq = radius * radius;
 
     for (let y = spacing * 0.5; y < dotH; y += spacing) {
@@ -404,6 +424,7 @@
         let py = y;
         let r = 1.25;
         let alpha = baseAlpha;
+        let fillRgb = dotRgb;
 
         if (pointer.active) {
           const dx = x - pointer.x;
@@ -416,11 +437,12 @@
             px += (dx / d) * push;
             py += (dy / d) * push;
             r += t * 1.6;
-            alpha = Math.min(0.82, baseAlpha + t * 0.52);
+            alpha = Math.min(0.86, baseAlpha + t * 0.56);
+            fillRgb = `${activeRgb[0]}, ${activeRgb[1]}, ${activeRgb[2]}`;
           }
         }
 
-        dotCtx.fillStyle = `rgba(${dotRgb}, ${alpha.toFixed(3)})`;
+        dotCtx.fillStyle = `rgba(${fillRgb}, ${alpha.toFixed(3)})`;
         dotCtx.beginPath();
         dotCtx.arc(px, py, r, 0, Math.PI * 2);
         dotCtx.fill();

@@ -229,6 +229,7 @@ def get_key_billing_statement(
     api_key: ApiKey,
     start_dt: datetime | None = None,
     end_dt: datetime | None = None,
+    model_alias: str | None = None,
 ) -> dict[str, Any]:
     """Compute lifetime totals, amount due / credit balance, and historical-price breakdown."""
     # Lifetime totals for exact "cuánto consumí y cuánto debo"
@@ -258,6 +259,8 @@ def get_key_billing_statement(
         filters.append(UsageLog.created_at >= start_dt)
     if end_dt is not None:
         filters.append(UsageLog.created_at <= end_dt)
+    if model_alias:
+        filters.append(UsageLog.model_alias == model_alias)
 
     period_row = db.execute(
         select(

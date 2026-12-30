@@ -860,6 +860,113 @@ function viewKeyBilling(keyId) {
 }
 
 // ---------------- Billing ----------------
+let billComboInitialized = false;
+
+function getBillingSelectedKeyLabel(keyId) {
+  if (!keyId) return 'Todos los clientes (Global)';
+  const k = state.keys.find(item => String(item.id) === String(keyId));
+  if (!k) return 'Todos los clientes (Global)';
+  return `${k.name} — ${k.owner_label}${k.is_active ? '' : ' (Pausada)'}`;
+}
+
+function renderBillKeyDropdown(query = '') {
+  const list = document.getElementById('billKeyOptions');
+  const hidden = document.getElementById('billKeySelect');
+  if (!list || !hidden) return;
+  const q = String(query || '').trim().toLowerCase();
+  const currentId = hidden.value;
+
+  const filtered = state.keys.filter(k => {
+    if (!q) return true;
+    const hay = `${k.name || ''} ${k.owner_label || ''} ${k.key_prefix || ''} ${k.origin_domain || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  let html = `
+    <button type="button" class="combo-option ${currentId === '' ? 'active' : ''}" data-key-id="">
+      <span class="combo-option-main">Todos los clientes (Global)</span>
+    </button>
+  `;
+
+  if (filtered.length) {
+    html += filtered.map(k => `
+      <button type="button" class="combo-option ${String(k.id) === currentId ? 'active' : ''}" data-key-id="${k.id}">
+        <span class="combo-option-main">${esc(k.name)}${k.is_active ? '' : ' (Pausada)'}</span>
+        <span class="combo-option-sub">${esc(k.owner_label || '')}${k.key_prefix ? ' · ' + esc(k.key_prefix) : ''}</span>
+      </button>`).join('');
+  } else {
+    html += `<div class="combo-empty">Sin coincidencias para "${esc(query)}"</div>`;
+  }
+
+  list.innerHTML = html;
+  list.querySelectorAll('.combo-option').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectBillKey(btn.dataset.keyId || '', true);
+    });
+  });
+}
+
+function selectBillKey(keyId, triggerLoad = true) {
+  const hidden = document.getElementById('billKeySelect');
+  const label = document.getElementById('billKeyTriggerLabel');
+  const dd = document.getElementById('billKeyDropdown');
+  const trigger = document.getElementById('billKeyTrigger');
+  if (!hidden || !label) return;
+
+  hidden.value = String(keyId || '');
+  label.textContent = getBillingSelectedKeyLabel(hidden.value);
+  if (dd) dd.classList.remove('open');
+  if (trigger) trigger.setAttribute('aria-expanded', 'false');
+
+  if (triggerLoad) loadBilling({ allTime: state.billRangePreset === 'all' });
+}
+
+function initBillKeyCombobox() {
+  if (billComboInitialized) return;
+  const trigger = document.getElementById('billKeyTrigger');
+  const search = document.getElementById('billKeySearch');
+  const dd = document.getElementById('billKeyDropdown');
+  const wrap = document.getElementById('billKeyCombo');
+  if (!trigger || !search || !dd || !wrap) return;
+  billComboInitialized = true;
+
+  trigger.addEventListener('click', () => {
+    const opening = !dd.classList.contains('open');
+    dd.classList.toggle('open', opening);
+    trigger.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    if (opening) {
+      search.value = '';
+      renderBillKeyDropdown('');
+      window.setTimeout(() => search.focus(), 20);
+    }
+  });
+
+  search.addEventListener('input', () => {
+    renderBillKeyDropdown(search.value);
+  });
+
+  search.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      dd.classList.remove('open');
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.focus();
+    } else if (e.key === 'Enter') {
+      const firstMatch = dd.querySelector('.combo-option[data-key-id]:not([data-key-id=""])') || dd.querySelector('.combo-option');
+      if (firstMatch) {
+        e.preventDefault();
+        selectBillKey(firstMatch.dataset.keyId || '', true);
+      }
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!wrap.contains(e.target)) {
+      dd.classList.remove('open');
+      trigger.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+
 function setBillingRangePreset(preset, triggerLoad = true) {
   state.billRangePreset = preset;
   document.querySelectorAll('#billRangePills .range-pill').forEach(p => {
@@ -895,6 +1002,8 @@ function setBillingRangePreset(preset, triggerLoad = true) {
 
 async function loadBilling(opts = {}) {
   try {
+    initBillKeyCombobox();
+
     if (!state.billDatesInitialized) {
       state.billDatesInitialized = true;
       setBillingRangePreset('month', false);
@@ -905,12 +1014,11 @@ async function loadBilling(opts = {}) {
       state.keys = kd.keys || [];
       state.keysDirty = false;
     }
+
     const sel = document.getElementById('billKeySelect');
     const prevVal = state.pendingBillKeyId !== undefined ? state.pendingBillKeyId : sel.value;
     state.pendingBillKeyId = undefined;
-    sel.innerHTML = '<option value="">Todos los clientes (Global)</option>' +
-      state.keys.map(k => `<option value="${k.id}">${esc(k.name)} — ${esc(k.owner_label)}${k.is_active ? '' : ' (Pausada)'}</option>`).join('');
-    sel.value = prevVal;
+    selectBillKey(prevVal || '', false);
 
     const sdEl = document.getElementById('billStartDate');
     const edEl = document.getElementById('billEndDate');
@@ -1033,9 +1141,9 @@ async function submitLedger() {
 function exportBillingCsv() {
   const params = new URLSearchParams();
   params.set('tz_offset_min', String(getTzOffsetMin()));
-  const k = document.getElementById('billKeySelect').value;
-  const sd = document.getElementById('billStartDate').value;
-  const ed = document.getElementById('billEndDate').value;
+  const k = document.getElementById('billKeySelect')?.value || '';
+  const sd = document.getElementById('billStartDate')?.value || '';
+  const ed = document.getElementById('billEndDate')?.value || '';
   if (k) params.set('api_key_id', k);
   if (state.billRangePreset !== 'all') {
     if (sd) params.set('start_date', sd);

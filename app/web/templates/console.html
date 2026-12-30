@@ -220,9 +220,21 @@
 
         <div class="card" style="margin-bottom:16px; display:flex; gap:12px; flex-wrap:wrap; align-items:end; justify-content:space-between;">
           <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:end;">
-            <div class="field" style="min-width:220px;">
+            <div class="field" style="min-width:260px;">
               <label>Cliente / API Key</label>
-              <select id="billKeySelect" class="select"><option value="">Todos los clientes</option></select>
+              <div class="combo-wrap" id="billKeyCombo">
+                <button id="billKeyTrigger" type="button" class="select combo-trigger" aria-haspopup="listbox" aria-expanded="false">
+                  <span id="billKeyTriggerLabel">Todos los clientes (Global)</span>
+                  <span class="combo-chevron" aria-hidden="true">▾</span>
+                </button>
+                <input id="billKeySelect" type="hidden" value="" />
+                <div id="billKeyDropdown" class="combo-dropdown" role="listbox">
+                  <div class="combo-search-box">
+                    <input id="billKeySearch" type="text" class="input combo-search-input" placeholder="Buscar cliente o API key..." autocomplete="off" />
+                  </div>
+                  <div id="billKeyOptions" class="combo-options"></div>
+                </div>
+              </div>
             </div>
             <div class="field">
               <label>Desde</label>
